@@ -1,0 +1,12 @@
+# ── Database ──────────────────────────────────────────────────────────────────
+
+DB_HOST     = "localhost"
+DB_PORT     = 3306
+DB_USER     = "root"
+DB_PASSWORD = "password"
+DB_NAME     = "zara_stock_checker"
+
+# ── Web authentication ────────────────────────────────────────────────────────
+
+WEB_USER = "admin"
+WEB_PASS = "password"

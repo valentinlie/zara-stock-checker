@@ -23,4 +23,4 @@ venv/
 Thumbs.db
 
 # Config file
-config.json
+config.py
