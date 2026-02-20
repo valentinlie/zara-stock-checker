@@ -65,7 +65,7 @@ while running:
             cart_status[item["url"]] = False
 
     firefox_options = Options()
-    firefox_options.binary_location = os.path.expanduser("~/ZaraStockChecker/firefox/firefox")
+    firefox_options.binary_location = os.path.join(os.getcwd(), "firefox", "firefox")
     firefox_options.add_argument("--headless=new")
     firefox_options.add_argument("--window-size=1920,1080")
     firefox_options.add_argument("--disable-gpu")
