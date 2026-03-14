@@ -14,75 +14,64 @@
     .flash { padding: 10px 14px; border-radius: 6px; margin-bottom: 16px; font-size: 13px; }
     .ok  { background: #f0fdf4; border: 1px solid #bbf7d0; color: #15803d; }
     .err { background: #fef2f2; border: 1px solid #fecaca; color: #dc2626; }
-    /* bot control */
-    .bot-row { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
-    .status  { display: flex; align-items: center; gap: 8px; font-size: 14px; }
-    .dot { width: 10px; height: 10px; border-radius: 50%; display: inline-block; flex-shrink: 0; }
-    .dot-on  { background: #22c55e; }
-    .dot-off { background: #ef4444; }
+    /* status bar */
+    .status-bar { display: flex; align-items: center; gap: 8px; font-size: 13px; color: #6b7280; margin-bottom: 16px; }
+    .status-dot { width: 8px; height: 8px; border-radius: 50%; background: #22c55e; display: inline-block; }
     /* table */
     table { width: 100%; border-collapse: collapse; font-size: 14px; }
     th { font-size: 11px; text-transform: uppercase; letter-spacing: .5px; color: #9ca3af; text-align: left; padding: 6px 10px; border-bottom: 1px solid #e5e7eb; }
     td { padding: 8px 10px; border-bottom: 1px solid #f3f4f6; vertical-align: middle; }
     tr:last-child td { border-bottom: none; }
-    .url-cell { max-width: 300px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .url-cell { max-width: 250px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .url-cell a { color: #2563eb; text-decoration: none; }
     .url-cell a:hover { text-decoration: underline; }
-    /* badges */
-    .badge { display: inline-block; font-size: 11px; font-weight: 600; padding: 1px 7px; border-radius: 4px; text-transform: uppercase; }
-    .b-zara    { background: #eff6ff; color: #2563eb; }
-    .b-bershka { background: #f0fdf4; color: #16a34a; }
-    .b-mango   { background: #fff7ed; color: #ea580c; }
-    .b-other   { background: #f3f4f6; color: #6b7280; }
+    /* stock indicators */
+    .stock-badge { display: inline-block; font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 4px; text-transform: uppercase; }
+    .stock-in     { background: #dcfce7; color: #16a34a; }
+    .stock-out    { background: #fee2e2; color: #dc2626; }
+    .stock-low    { background: #fef9c3; color: #a16207; }
+    .stock-none   { background: #f3f4f6; color: #9ca3af; }
+    .stock-coming { background: #eff6ff; color: #2563eb; }
+    .stock-error  { background: #fef2f2; color: #dc2626; font-style: italic; }
+    /* item name */
+    .item-name { font-weight: 500; font-size: 13px; color: #374151; }
+    .item-name-missing { color: #9ca3af; font-style: italic; font-size: 13px; }
+    /* checked time */
+    .checked-time { font-size: 12px; color: #9ca3af; }
     /* forms */
     .form-row { display: flex; gap: 10px; flex-wrap: wrap; align-items: flex-end; }
     label.f  { display: flex; flex-direction: column; gap: 5px; font-size: 12px; color: #374151; font-weight: 500; }
     label.f.grow { flex: 1; min-width: 180px; }
-    input[type=text], input[type=url], input[type=number], select {
+    input[type=text], input[type=url], input[type=number] {
       font-size: 14px; padding: 6px 9px; border: 1px solid #d1d5db; border-radius: 6px;
       background: #fff; color: #111; width: 100%;
     }
-    input:focus, select:focus { outline: 2px solid #2563eb; outline-offset: -1px; }
-    input[type=number] { width: 80px; }
+    input:focus { outline: 2px solid #2563eb; outline-offset: -1px; }
+    input[type=number] { width: 100px; }
     /* buttons */
     button { cursor: pointer; font-size: 13px; padding: 7px 14px; border-radius: 6px; border: 1px solid transparent; white-space: nowrap; }
     .btn-dark   { background: #111; color: #fff; }
     .btn-dark:hover { background: #333; }
-    .btn-green  { background: #16a34a; color: #fff; }
-    .btn-green:hover { background: #15803d; }
-    .btn-red    { background: #dc2626; color: #fff; }
-    .btn-red:hover { background: #b91c1c; }
-    .btn-ghost  { background: #fff; color: #dc2626; border-color: #fecaca; }
+    .btn-ghost  { background: #fff; color: #dc2626; border-color: #fecaca; font-size: 12px; padding: 4px 10px; }
     .btn-ghost:hover { background: #fef2f2; }
-    .btn-link   { background: none; border: none; padding: 0; font-size: 18px; line-height: 1; }
-    button:disabled { opacity: .4; cursor: not-allowed; }
+    .btn-link   { background: none; border: none; padding: 0; font-size: 18px; line-height: 1; cursor: pointer; }
     .note { font-size: 12px; color: #9ca3af; margin-top: 10px; }
+    /* highlight row when in stock */
+    tr.row-in-stock { background: #f0fdf4; }
   </style>
 </head>
 <body>
 
 <h1>Stock Checker</h1>
 
+<div class="status-bar">
+  <span class="status-dot"></span>
+  Checker running &middot; interval: {{ config.get('check_interval', '60') }}s
+</div>
+
 {% if msg %}
 <div class="flash {{ msg_type }}">{{ msg }}</div>
 {% endif %}
-
-<!-- ── Bot Control ─────────────────────────────────────────────────────── -->
-<section>
-  <h2>Bot Control</h2>
-  <div class="bot-row">
-    <div class="status">
-      <span class="dot {{ 'dot-on' if bot_running else 'dot-off' }}"></span>
-      {% if bot_running %}Running&ensp;<small style="color:#6b7280">PID&nbsp;{{ bot_pid }}</small>{% else %}Stopped{% endif %}
-    </div>
-    <form method="post" action="/bot/start">
-      <button class="btn-green" {% if bot_running %}disabled{% endif %}>▶ Start</button>
-    </form>
-    <form method="post" action="/bot/stop">
-      <button class="btn-red" {% if not bot_running %}disabled{% endif %}>■ Stop</button>
-    </form>
-  </div>
-</section>
 
 <!-- ── Monitored Items ─────────────────────────────────────────────────── -->
 <section>
@@ -91,29 +80,61 @@
   <table>
     <thead>
       <tr>
-        <th>#</th>
-        <th>URL</th>
-        <th>Store</th>
+        <th>Product</th>
         <th>Size</th>
+        <th>Stock</th>
+        <th>Last Checked</th>
         <th>Active</th>
         <th></th>
       </tr>
     </thead>
     <tbody>
       {% for item in items %}
-      <tr>
-        <td>{{ item.id }}</td>
-        <td class="url-cell"><a href="{{ item.url }}" target="_blank">{{ item.url }}</a></td>
+      <tr class="{{ 'row-in-stock' if item.in_stock }}">
         <td>
-          {% set cls = 'b-' ~ (item.store if item.store in ('zara','bershka','mango') else 'other') %}
-          <span class="badge {{ cls }}">{{ item.store }}</span>
+          {% if item.name %}
+          <div class="item-name">{{ item.name }}</div>
+          {% else %}
+          <div class="item-name-missing">Not checked yet</div>
+          {% endif %}
+          <div class="url-cell"><a href="{{ item.url }}" target="_blank">{{ item.url | truncate(50) }}</a></div>
         </td>
-        <td>{{ item.size_to_check if item.size_to_check else '—' }}</td>
+        <td>{{ item.size_to_check }}</td>
+        <td>
+          {% if item.last_status is none %}
+            <span class="stock-badge stock-none">Pending</span>
+          {% elif item.last_status == 'in_stock' %}
+            <span class="stock-badge stock-in">In Stock</span>
+          {% elif item.last_status == 'low_on_stock' %}
+            <span class="stock-badge stock-low">Low Stock</span>
+          {% elif item.last_status == 'out_of_stock' %}
+            <span class="stock-badge stock-out">Out of Stock</span>
+          {% elif item.last_status == 'coming_soon' %}
+            <span class="stock-badge stock-coming">Coming Soon</span>
+          {% elif item.last_status == 'back_soon' %}
+            <span class="stock-badge stock-coming">Back Soon</span>
+          {% elif item.last_status.startswith('error') %}
+            <span class="stock-badge stock-error">Error</span>
+          {% else %}
+            <span class="stock-badge stock-none">{{ item.last_status }}</span>
+          {% endif %}
+        </td>
+        <td>
+          {% if item.last_checked_at %}
+            <span class="checked-time">{{ item.last_checked_at.strftime('%d %b %H:%M') }}</span>
+          {% else %}
+            <span class="checked-time">Never</span>
+          {% endif %}
+        </td>
         <td>
           <form method="post" action="/items/{{ item.id }}/toggle">
             <input type="hidden" name="active" value="{{ '0' if item.active else '1' }}">
             <button class="btn-link" title="{{ 'Disable' if item.active else 'Enable' }}">
-              {{ '🟢' if item.active else '⚫' }}
+              {% if item.active %}
+                <svg width="20" height="20" viewBox="0 0 20 20" fill="#22c55e"><circle cx="10" cy="10" r="6"/></svg>
+              {% else %}
+                <svg width="20" height="20" viewBox="0 0 20 20" fill="#d1d5db"><circle cx="10" cy="10" r="6"/></svg>
+              {% endif %}
             </button>
           </form>
         </td>
@@ -137,30 +158,19 @@
   <form method="post" action="/items">
     <div class="form-row">
       <label class="f grow">
-        URL
-        <input type="url" name="url" placeholder="https://www.zara.com/..." required>
-      </label>
-      <label class="f">
-        Store
-        <select name="store" required>
-          <option value="">— select —</option>
-          <option value="zara">Zara</option>
-          <option value="bershka">Bershka</option>
-          <option value="mango">Mango</option>
-          <option value="rossmann">Rossmann</option>
-          <option value="watsons">Watsons</option>
-        </select>
+        Zara URL
+        <input type="url" name="url" placeholder="https://www.zara.com/de/de/..." required>
       </label>
       <label class="f">
         Size
-        <input type="text" name="size_to_check" placeholder="M, XL, 38…" style="width:100px">
+        <input type="text" name="size_to_check" placeholder="M, XL, 38..." style="width:100px" required>
       </label>
       <label class="f">
         &nbsp;
         <button class="btn-dark" type="submit">Add</button>
       </label>
     </div>
-    <p class="note">Leave size empty for no-size products (e.g. Mango "bedensiz").</p>
+    <p class="note">Paste a Zara product page URL and enter the target size to monitor.</p>
   </form>
 </section>
 
@@ -170,23 +180,19 @@
   <form method="post" action="/config">
     <div class="form-row">
       <label class="f">
-        Min sleep (s)
-        <input type="number" name="sleep_min" min="5" max="3600" value="{{ config.sleep_min_seconds or 12 }}" required style="width:80px">
-      </label>
-      <label class="f">
-        Max sleep (s)
-        <input type="number" name="sleep_max" min="5" max="3600" value="{{ config.sleep_max_seconds or 22 }}" required style="width:80px">
+        Check interval (seconds)
+        <input type="number" name="check_interval" min="10" max="3600" value="{{ config.get('check_interval', '60') }}" required>
       </label>
       <label class="f grow">
         ntfy.sh Topic
-        <input type="text" name="ntfy_topic" placeholder="your_topic (leave empty to disable)" value="{{ config.ntfy_topic or '' }}">
+        <input type="text" name="ntfy_topic" placeholder="your_topic (leave empty to disable)" value="{{ config.get('ntfy_topic', '') }}">
       </label>
       <label class="f">
         &nbsp;
         <button class="btn-dark" type="submit">Save</button>
       </label>
     </div>
-    <p class="note">Changes take effect on the next bot loop iteration.</p>
+    <p class="note">Changes take effect on the next checker cycle.</p>
   </form>
 </section>
 
