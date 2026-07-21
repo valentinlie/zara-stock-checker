@@ -180,12 +180,8 @@
   <form method="post" action="/config">
     <div class="form-row">
       <label class="f">
-        Check interval (seconds)
-        <input type="number" name="check_interval" min="10" max="3600" value="{{ config.get('check_interval', '60') }}" required>
-      </label>
-      <label class="f grow">
-        ntfy.sh Topic
-        <input type="text" name="ntfy_topic" placeholder="your_topic (leave empty to disable)" value="{{ config.get('ntfy_topic', '') }}">
+        Check interval (minutes)
+        <input type="number" name="check_interval_minutes" min="1" max="1440" value="{{ config.get('check_interval', '60') | int // 60 }}" required>
       </label>
       <label class="f">
         &nbsp;

@@ -2,6 +2,7 @@ import asyncio
 import secrets
 import logging
 from contextlib import asynccontextmanager
+from pathlib import Path
 from typing import Annotated
 
 from fastapi import Depends, FastAPI, Form, HTTPException, Request, status
@@ -10,8 +11,8 @@ from fastapi.security import HTTPBasic, HTTPBasicCredentials
 from fastapi.templating import Jinja2Templates
 
 from config import WEB_USER, WEB_PASS
-from app.db import init_db, get_all_items, add_item, delete_item, set_item_active, get_config, update_config
-from app.checker import checker_loop
+from db import init_db, get_all_items, add_item, delete_item, set_item_active, get_config, update_config
+from checker import checker_loop
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 log = logging.getLogger(__name__)
@@ -31,7 +32,7 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(lifespan=lifespan)
-templates = Jinja2Templates(directory="app/templates")
+templates = Jinja2Templates(directory=str(Path(__file__).parent / "templates"))
 security = HTTPBasic()
 
 
@@ -98,11 +99,9 @@ def toggle_item(_: Auth, item_id: int, active: str = Form("0")):
 @app.post("/config")
 def save_config(
     _: Auth,
-    check_interval: int = Form(...),
-    ntfy_topic: str = Form(""),
+    check_interval_minutes: int = Form(...),
 ):
-    if check_interval < 10:
-        return _redirect("Check interval must be at least 10 seconds", "err")
-    update_config("check_interval", str(check_interval))
-    update_config("ntfy_topic", ntfy_topic.strip())
+    if check_interval_minutes < 1:
+        return _redirect("Check interval must be at least 1 minute", "err")
+    update_config("check_interval", str(check_interval_minutes * 60))
     return _redirect("Config saved")

@@ -1,3 +1,5 @@
+from datetime import timedelta
+
 import psycopg
 from psycopg.rows import dict_row
 
@@ -22,11 +24,15 @@ def init_db():
                     size_to_check VARCHAR(100) NOT NULL,
                     active BOOLEAN DEFAULT TRUE,
                     in_stock BOOLEAN DEFAULT FALSE,
+                    in_stock_since TIMESTAMPTZ,
                     last_status VARCHAR(50),
                     last_checked_at TIMESTAMPTZ,
                     created_at TIMESTAMPTZ DEFAULT NOW()
                 )
             """)
+            cur.execute(
+                "ALTER TABLE zara_items ADD COLUMN IF NOT EXISTS in_stock_since TIMESTAMPTZ"
+            )
             cur.execute("""
                 CREATE TABLE IF NOT EXISTS zara_config (
                     key VARCHAR(100) PRIMARY KEY,
@@ -35,8 +41,7 @@ def init_db():
             """)
             cur.execute("""
                 INSERT INTO zara_config (key, value) VALUES
-                    ('check_interval', '60'),
-                    ('ntfy_topic', '')
+                    ('check_interval', '60')
                 ON CONFLICT (key) DO NOTHING
             """)
         conn.commit()
@@ -65,6 +70,8 @@ def get_active_items():
 
 
 def add_item(url: str, size_to_check: str) -> int:
+    from checker import normalize_zara_url
+    url = normalize_zara_url(url.split("?")[0])
     conn = get_connection()
     try:
         with conn.cursor() as cur:
@@ -117,6 +124,42 @@ def update_item_status(item_id: int, name: str | None, in_stock: bool, last_stat
                 (name, in_stock, last_status, item_id),
             )
         conn.commit()
+    finally:
+        conn.close()
+
+
+def mark_in_stock_since(item_id: int):
+    """Rising edge: record when the item became available."""
+    conn = get_connection()
+    try:
+        with conn.cursor() as cur:
+            cur.execute(
+                "UPDATE zara_items SET in_stock_since = NOW() WHERE id = %s",
+                (item_id,),
+            )
+        conn.commit()
+    finally:
+        conn.close()
+
+
+def clear_in_stock_since(item_id: int) -> timedelta | None:
+    """Falling edge: clear the timestamp and return how long it was in stock."""
+    conn = get_connection()
+    try:
+        with conn.cursor() as cur:
+            cur.execute(
+                # RETURNING sees the *new* row, so read the old timestamp
+                # through a self-join — otherwise the duration is always NULL.
+                """UPDATE zara_items AS z
+                   SET in_stock_since = NULL
+                   FROM zara_items AS old
+                   WHERE z.id = old.id AND z.id = %s
+                   RETURNING NOW() - old.in_stock_since AS duration""",
+                (item_id,),
+            )
+            row = cur.fetchone()
+        conn.commit()
+        return row["duration"] if row else None
     finally:
         conn.close()
 
