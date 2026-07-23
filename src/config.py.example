@@ -6,6 +6,11 @@ DB_USER     = "postgres"
 DB_PASSWORD = "password"
 DB_NAME     = "zara_stock_checker"
 
+# ── Web server ──────────────────────────────────────────────────────────────
+
+HOST = "0.0.0.0"
+PORT = 8000          # the port the web UI binds / the systemd socket listens on
+
 # ── Web authentication ────────────────────────────────────────────────────────
 
 WEB_USER = "admin"

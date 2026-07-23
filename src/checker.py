@@ -8,7 +8,6 @@ import httpx
 from db import (
     get_active_items,
     update_item_status,
-    get_config,
     mark_in_stock_since,
     clear_in_stock_since,
 )
@@ -131,21 +130,20 @@ async def send_notification(
         log.warning("Failed to send XMPP notification: %s", e)
 
 
-async def checker_loop() -> None:
-    log.info("Checker loop started")
-    while True:
-        try:
-            items = get_active_items()
-            if items:
-                async with httpx.AsyncClient(timeout=30) as client:
-                    for item in items:
-                        await check_item(client, item)
-                        await asyncio.sleep(2)
+async def run_once() -> None:
+    """Run a single polling pass over all active items, then return.
 
-            config = get_config()
-            interval = int(config.get("check_interval", "60"))
-        except Exception:
-            log.exception("Error in checker loop")
-            interval = 60
+    Cadence is owned by the systemd timer (``zara-check.timer``), so this does
+    exactly one pass and exits — nothing stays resident between checks.
+    """
+    items = get_active_items()
+    if not items:
+        log.info("No active items to check")
+        return
 
-        await asyncio.sleep(interval)
+    async with httpx.AsyncClient(timeout=30) as client:
+        for item in items:
+            await check_item(client, item)
+            await asyncio.sleep(2)
+
+    log.info("Checked %d item(s)", len(items))
