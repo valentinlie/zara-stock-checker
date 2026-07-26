@@ -1,6 +1,5 @@
 import asyncio
 import os
-import secrets
 import signal
 import logging
 import time
@@ -8,12 +7,27 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Annotated
 
-from fastapi import Depends, FastAPI, Form, HTTPException, Request, status
-from fastapi.responses import HTMLResponse, RedirectResponse
-from fastapi.security import HTTPBasic, HTTPBasicCredentials
+from fastapi import Depends, FastAPI, Form, HTTPException, Request
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
+from starlette.middleware.sessions import SessionMiddleware
 
-from config import WEB_USER, WEB_PASS
+import db
+from auth import (
+    NotAuthenticated,
+    authentication_options,
+    complete_enrolment,
+    is_authenticated,
+    logout,
+    not_authenticated_handler,
+    registration_allowed,
+    registration_options,
+    require_auth,
+    unlock_enrolment,
+    verify_authentication,
+    verify_registration,
+)
+from config import AUTH_ENABLED, SESSION_MAX_AGE, SESSION_SECRET
 from db import init_db, get_all_items, add_item, delete_item, set_item_active, get_config, update_config
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
@@ -34,8 +48,18 @@ async def _idle_watchdog(app: FastAPI) -> None:
             return
 
 
+def _warn_about_auth() -> None:
+    if not AUTH_ENABLED:
+        log.warning("AUTH_ENABLED is False — the dashboard is served with NO authentication. "
+                    "Only do this when it is unreachable from the network.")
+    elif SESSION_SECRET == "change_me":
+        log.warning("SESSION_SECRET is still the placeholder from config.py — anyone who knows "
+                    "it can forge a login cookie. Set it to a random value.")
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    _warn_about_auth()
     init_db()
     app.state.last_request = time.monotonic()
     watchdog = asyncio.create_task(_idle_watchdog(app)) if IDLE_TIMEOUT > 0 else None
@@ -50,31 +74,129 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(lifespan=lifespan)
 
+# Holds the passkey challenge mid-ceremony and the logged-in flag afterwards.
+# https_only is safe here: WebAuthn only works on a secure origin anyway.
+app.add_middleware(
+    SessionMiddleware,
+    secret_key=SESSION_SECRET,
+    max_age=SESSION_MAX_AGE,
+    same_site="lax",
+    https_only=True,
+)
+app.add_exception_handler(NotAuthenticated, not_authenticated_handler)
+
 
 @app.middleware("http")
 async def _track_activity(request: Request, call_next):
     request.app.state.last_request = time.monotonic()
     return await call_next(request)
 templates = Jinja2Templates(directory=str(Path(__file__).parent / "templates"))
-security = HTTPBasic()
 
-
-def require_auth(credentials: Annotated[HTTPBasicCredentials, Depends(security)]):
-    valid = secrets.compare_digest(credentials.username.encode(), WEB_USER.encode()) and \
-            secrets.compare_digest(credentials.password.encode(), WEB_PASS.encode())
-    if not valid:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            headers={"WWW-Authenticate": "Basic"},
-        )
-
-
-Auth = Annotated[None, Depends(require_auth)]
+Auth = Annotated[str, Depends(require_auth)]
 
 
 def _redirect(msg: str = "", t: str = "ok"):
     url = f"/?msg={msg}&t={t}" if msg else "/"
     return RedirectResponse(url, status_code=303)
+
+
+def _auth_off():
+    return HTTPException(status_code=404, detail="Authentication is disabled.")
+
+
+def _fail(exc: Exception):
+    """WebAuthn failures are all "it didn't verify" as far as the browser cares."""
+    log.warning("WebAuthn ceremony failed: %s", exc)
+    return JSONResponse({"error": str(exc)}, status_code=400)
+
+
+# ── Passkey login ─────────────────────────────────────────────────────────────
+
+@app.get("/login", response_class=HTMLResponse)
+def login_page(request: Request):
+    if not AUTH_ENABLED:
+        return RedirectResponse("/", status_code=303)
+    if is_authenticated(request):
+        return RedirectResponse("/", status_code=303)
+    return templates.TemplateResponse("login.html", {
+        "request": request,
+        "has_credentials": bool(db.get_credentials()),
+    })
+
+
+@app.post("/auth/login/options")
+def login_options(request: Request):
+    if not AUTH_ENABLED:
+        raise _auth_off()
+    if not db.get_credentials():
+        raise HTTPException(status_code=400, detail="No passkey registered yet.")
+    return authentication_options(request)
+
+
+@app.post("/auth/login/verify")
+async def login_verify(request: Request):
+    if not AUTH_ENABLED:
+        raise _auth_off()
+    try:
+        verify_authentication(request, await request.json())
+    except Exception as exc:
+        return _fail(exc)
+    return {"ok": True}
+
+
+@app.post("/logout")
+def logout_route(request: Request):
+    if not AUTH_ENABLED:
+        return RedirectResponse("/", status_code=303)
+    logout(request)
+    return RedirectResponse("/login", status_code=303)
+
+
+@app.get("/passkeys", response_class=HTMLResponse)
+def passkeys_page(request: Request, token: str | None = None):
+    if not AUTH_ENABLED:
+        return RedirectResponse("/", status_code=303)
+    if token is not None:
+        # Bounce to a clean URL either way so the token leaves the address bar.
+        unlock_enrolment(request, token)
+        return RedirectResponse("/passkeys", status_code=303)
+    if not registration_allowed(request):
+        return RedirectResponse("/login", status_code=303)
+    return templates.TemplateResponse("passkeys.html", {
+        "request": request,
+        "credentials": db.get_credentials(),
+        "authenticated": is_authenticated(request),
+    })
+
+
+@app.post("/auth/register/options")
+def register_options(request: Request):
+    if not AUTH_ENABLED:
+        raise _auth_off()
+    if not registration_allowed(request):
+        raise HTTPException(status_code=403, detail="A passkey is already registered.")
+    return registration_options(request)
+
+
+@app.post("/auth/register/verify")
+async def register_verify(request: Request):
+    if not AUTH_ENABLED:
+        raise _auth_off()
+    if not registration_allowed(request):
+        raise HTTPException(status_code=403, detail="A passkey is already registered.")
+    body = await request.json()
+    try:
+        verify_registration(request, body.get("credential", {}), body.get("label"))
+    except Exception as exc:
+        return _fail(exc)
+    complete_enrolment(request)
+    return {"ok": True}
+
+
+@app.post("/passkeys/{credential_id}/delete")
+def delete_passkey(_: Auth, credential_id: str):
+    db.delete_credential(credential_id)
+    return RedirectResponse("/passkeys", status_code=303)
 
 
 # ── Routes ────────────────────────────────────────────────────────────────────
@@ -87,6 +209,7 @@ def index(request: Request, _: Auth, msg: str = "", t: str = "ok"):
         "config": get_config(),
         "msg": msg,
         "msg_type": t,
+        "auth_enabled": AUTH_ENABLED,
     })
 
 

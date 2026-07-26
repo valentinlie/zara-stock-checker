@@ -11,7 +11,33 @@ DB_NAME     = "zara_stock_checker"
 HOST = "0.0.0.0"
 PORT = 8000          # the port the web UI binds / the systemd socket listens on
 
-# ── Web authentication ────────────────────────────────────────────────────────
+# ── Web authentication (WebAuthn / passkey) ───────────────────────────────────
+# Set to False to drop authentication entirely and leave the dashboard open —
+# handy when running it locally. Only ever do this when the dashboard is not
+# reachable from the network; everything below is then unused.
+AUTH_ENABLED = True
 
-WEB_USER = "admin"
-WEB_PASS = "password"
+# RP_ID is the bare hostname the dashboard is served from — no scheme, no port.
+# ORIGIN is the full origin your browser shows. Both must match the reverse
+# proxy exactly, and the site must be HTTPS (browsers only allow WebAuthn on a
+# secure origin; plain http:// works for "localhost" alone). A passkey is bound
+# to RP_ID, so changing it means registering a new one.
+
+RP_ID   = "zara.example.de"
+RP_NAME = "Zara Stock Checker"
+ORIGIN  = "https://zara.example.de"
+
+# Signs the login cookie. Generate with:
+#   python -c "import secrets; print(secrets.token_urlsafe(32))"
+# Changing it logs you out; it does not invalidate the passkey.
+SESSION_SECRET  = "change_me"
+SESSION_MAX_AGE = 30 * 24 * 3600  # stay logged in for 30 days
+
+# Enrolment token. Registering a passkey needs either an already signed-in
+# session or this token: https://<host>/passkeys?token=<value>. There is no
+# anonymous enrolment, so a fresh deployment is never up for grabs. Generate:
+#   python -c "import secrets; print(secrets.token_urlsafe(32))"
+# Leave it empty to close token enrolment entirely (only a signed-in session
+# can then add keys). This is also the way back in if you lose every passkey.
+REGISTRATION_TOKEN = ""
+

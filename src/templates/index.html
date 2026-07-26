@@ -58,11 +58,27 @@
     .note { font-size: 12px; color: #9ca3af; margin-top: 10px; }
     /* highlight row when in stock */
     tr.row-in-stock { background: #f0fdf4; }
+    /* page header */
+    .page-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+    .page-head h1 { margin-bottom: 20px; }
+    .page-head-actions { display: flex; align-items: center; gap: 12px; }
+    .page-head-actions a { font-size: 13px; color: #6b7280; text-decoration: none; }
+    .page-head-actions a:hover { color: #111; text-decoration: underline; }
+    .btn-ghost-neutral { background: #fff; color: #6b7280; border-color: #e5e7eb; font-size: 12px; padding: 4px 10px; }
+    .btn-ghost-neutral:hover { background: #f9fafb; color: #111; }
   </style>
 </head>
 <body>
 
-<h1>Stock Checker</h1>
+<div class="page-head">
+  <h1>Stock Checker</h1>
+  {% if auth_enabled %}
+  <div class="page-head-actions">
+    <a href="/passkeys">Passkeys</a>
+    <form action="/logout" method="post"><button type="submit" class="btn-ghost-neutral">Log out</button></form>
+  </div>
+  {% endif %}
+</div>
 
 <div class="status-bar">
   <span class="status-dot"></span>

@@ -43,9 +43,18 @@ uv run python src/cli.py install   # write the systemd --user units
 uv run python src/cli.py enable     # start the check timer + web socket
 ```
 
-The web UI is then reachable at `http://localhost:8000` (default login:
-`admin` / `password`) — the first request starts it on demand, and it shuts down
-again after 10 min idle (`ZARA_WEB_IDLE_TIMEOUT` seconds).
+The web UI is then reachable behind your HTTPS reverse proxy at the host you set
+as `ORIGIN` — the first request starts it on demand, and it shuts down again
+after 10 min idle (`ZARA_WEB_IDLE_TIMEOUT` seconds).
+
+The dashboard is locked with a **passkey**. To enrol the first key, set
+`REGISTRATION_TOKEN` in `config.py` and open
+`https://zara.valentinl.de/passkeys?token=<token>` — register there (Touch ID,
+Windows Hello, phone, hardware key) and you are signed in. From then on `/login`
+is the way in, and you stay signed in for 30 days (`SESSION_MAX_AGE`).
+
+There is no anonymous enrolment, so the dashboard is never up for grabs, even
+before the first key exists. See [Passkeys](#passkeys).
 
 Enable lingering so the timer keeps polling when you are not logged in:
 
@@ -86,3 +95,21 @@ including `install`/`sync`/`enable`/`disable` for the systemd units.
 5. When a size comes back in stock, you get one notification via the `hermes` agent (XMPP); you get a second one when it sells out again, including how long it was available
 
 Notifications are edge-triggered: exactly one message per stock transition, not one per check. Requires the `hermes` CLI to be installed and on `PATH`.
+
+## Passkeys
+
+The dashboard authenticates with WebAuthn ([py_webauthn](https://github.com/duo-labs/py_webauthn)) — no password anywhere. Keys live in the `zara_credentials` table.
+
+**Turning auth off.** For a purely local run, set `AUTH_ENABLED = False` in `config.py`. The dashboard is then served with no login at all: `/login` and `/passkeys` redirect to the dashboard, the ceremony endpoints return 404, and the Passkeys/Log out controls disappear. Your registered keys stay in the database untouched, so flipping it back to `True` restores exactly where you left off. The app logs a warning on every start while it is off — only do this when the dashboard is not reachable from the network.
+
+**Requirements.** WebAuthn only runs in a secure context, so the dashboard must be served over **HTTPS** (the sole exception browsers make is `localhost`). `RP_ID` must equal the hostname exactly — `zara.example.de`, not `https://zara.example.de` and not `zara.example.de:8000`. A passkey is cryptographically bound to `RP_ID`, so if you later move the dashboard to a different hostname you must register a new one.
+
+**Enrolling a key.** There is no anonymous enrolment — a fresh deployment is never up for grabs. Registering requires either an already signed-in session or the `REGISTRATION_TOKEN` from `config.py`, passed as `https://zara.valentinl.de/passkeys?token=<token>`. The token is validated once, remembered in the session, then dropped from the URL by a redirect; registering spends the unlock and signs you in. A wrong token is logged and changes nothing. The token is **single-use**: registering with it records its SHA-256 in `zara_consumed_tokens` and the link stops working, so it cannot be replayed out of your browser history or the reverse proxy's access log. Adding further keys while signed in does not spend it. To enrol again, put a new value in `config.py`.
+
+**Managing keys.** Once signed in, `/passkeys` lists the registered keys and lets you add or remove them — no token needed while signed in. Adding a second one (e.g. your phone as well as your laptop) is worth doing.
+
+**Locked out?** Set a fresh `REGISTRATION_TOKEN` in `config.py`, restart, and enrol again via `/passkeys?token=...`. Only if you also want to clear the old keys:
+
+```bash
+psql -d vali -c "DELETE FROM zara_credentials"
+```

@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Sign in — Stock Checker</title>
+  {% include "_auth_head.html" %}
+</head>
+<body>
+
+<h1>Stock Checker</h1>
+<p class="sub">Unlock the dashboard with your passkey.</p>
+
+<section>
+  <div id="error" class="flash err" style="display: none;"></div>
+  {% if not has_credentials %}
+  <div class="flash err">
+    No passkey is registered yet. Open <code>/passkeys?token=&lt;your token&gt;</code>
+    to enrol one — the token is REGISTRATION_TOKEN in config.py.
+  </div>
+  {% endif %}
+  <button id="login" type="button" class="btn-dark">Sign in with passkey</button>
+  <noscript><p class="flash err">Passkey sign-in needs JavaScript.</p></noscript>
+</section>
+
+{% include "_webauthn_js.html" %}
+<script>
+const button = document.getElementById('login');
+const errorBox = document.getElementById('error');
+
+function showError(message) {
+    errorBox.textContent = message;
+    errorBox.style.display = 'block';
+}
+
+if (!webauthnSupported()) {
+    button.disabled = true;
+    showError('This browser cannot use passkeys here. The dashboard must be served over HTTPS.');
+}
+
+button.addEventListener('click', async () => {
+    errorBox.style.display = 'none';
+    button.disabled = true;
+    button.textContent = 'Waiting for passkey…';
+    try {
+        const options = await postJSON('/auth/login/options');
+        options.challenge = b64urlToBuf(options.challenge);
+        decodeCredentials(options.allowCredentials);
+
+        const assertion = await navigator.credentials.get({publicKey: options});
+        await postJSON('/auth/login/verify', encodeAssertion(assertion));
+        window.location.href = '/';
+    } catch (err) {
+        // A cancelled prompt throws too — say something useful either way.
+        showError(err.name === 'NotAllowedError' ? 'Sign-in was cancelled or timed out.' : err.message);
+        button.disabled = false;
+        button.textContent = 'Sign in with passkey';
+    }
+});
+</script>
+
+</body>
+</html>

@@ -44,6 +44,115 @@ def init_db():
                     ('check_interval', '60')
                 ON CONFLICT (key) DO NOTHING
             """)
+            cur.execute("""
+                CREATE TABLE IF NOT EXISTS zara_credentials (
+                    credential_id TEXT PRIMARY KEY,
+                    public_key BYTEA NOT NULL,
+                    sign_count BIGINT NOT NULL DEFAULT 0,
+                    transports VARCHAR(255),
+                    label VARCHAR(255),
+                    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                    last_used_at TIMESTAMPTZ
+                )
+            """)
+            cur.execute("""
+                CREATE TABLE IF NOT EXISTS zara_consumed_tokens (
+                    token_hash TEXT PRIMARY KEY,
+                    consumed_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+                )
+            """)
+        conn.commit()
+    finally:
+        conn.close()
+
+
+# ── Spent enrolment tokens ────────────────────────────────────────────────────
+
+def token_consumed(token_hash: str) -> bool:
+    conn = get_connection()
+    try:
+        with conn.cursor() as cur:
+            cur.execute("SELECT 1 FROM zara_consumed_tokens WHERE token_hash = %s", (token_hash,))
+            return cur.fetchone() is not None
+    finally:
+        conn.close()
+
+
+def consume_token(token_hash: str):
+    """Burn an enrolment token so the same link cannot be replayed."""
+    conn = get_connection()
+    try:
+        with conn.cursor() as cur:
+            cur.execute(
+                """INSERT INTO zara_consumed_tokens (token_hash) VALUES (%s)
+                   ON CONFLICT (token_hash) DO NOTHING""",
+                (token_hash,),
+            )
+        conn.commit()
+    finally:
+        conn.close()
+
+
+# ── WebAuthn credentials ──────────────────────────────────────────────────────
+
+def get_credentials():
+    conn = get_connection()
+    try:
+        with conn.cursor() as cur:
+            cur.execute("SELECT * FROM zara_credentials ORDER BY created_at")
+            return cur.fetchall()
+    finally:
+        conn.close()
+
+
+def get_credential(credential_id: str):
+    conn = get_connection()
+    try:
+        with conn.cursor() as cur:
+            cur.execute(
+                "SELECT * FROM zara_credentials WHERE credential_id = %s", (credential_id,)
+            )
+            return cur.fetchone()
+    finally:
+        conn.close()
+
+
+def add_credential(credential_id: str, public_key: bytes, sign_count: int,
+                   transports: str | None, label: str | None):
+    conn = get_connection()
+    try:
+        with conn.cursor() as cur:
+            cur.execute(
+                """INSERT INTO zara_credentials
+                   (credential_id, public_key, sign_count, transports, label)
+                   VALUES (%s, %s, %s, %s, %s)""",
+                (credential_id, public_key, sign_count, transports, label),
+            )
+        conn.commit()
+    finally:
+        conn.close()
+
+
+def touch_credential(credential_id: str, sign_count: int):
+    """Record a successful login: bump the replay counter and the last-used stamp."""
+    conn = get_connection()
+    try:
+        with conn.cursor() as cur:
+            cur.execute(
+                "UPDATE zara_credentials SET sign_count = %s, last_used_at = NOW() "
+                "WHERE credential_id = %s",
+                (sign_count, credential_id),
+            )
+        conn.commit()
+    finally:
+        conn.close()
+
+
+def delete_credential(credential_id: str):
+    conn = get_connection()
+    try:
+        with conn.cursor() as cur:
+            cur.execute("DELETE FROM zara_credentials WHERE credential_id = %s", (credential_id,))
         conn.commit()
     finally:
         conn.close()
