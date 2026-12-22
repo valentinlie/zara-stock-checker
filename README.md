@@ -91,7 +91,7 @@ including `install`/`sync`/`enable`/`disable` for the systemd units.
 
 1. Open the web UI
 2. Paste a Zara product URL and enter the size to monitor (e.g. `M`, `XL`, `38`), plus optionally the color exactly as Zara names it (empty = any color)
-3. The `zara-check.timer` polls each active item on its interval and updates stock status
+3. The `zara-check.timer` polls each active item on its interval and updates stock status. Adding or enabling an item checks right away; with no active items the timer is stopped
 4. Configure the check interval in the settings section (this rewrites the timer)
 5. When a size comes back in stock, one message is logged (`cli.py logs`); a second one follows when it sells out again, including how long it was available
 

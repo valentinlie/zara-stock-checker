@@ -33,6 +33,7 @@ from systemd import (
     WEB_PORT,
     install as install_units,
     sync_timer,
+    update_timer,
 )
 
 
@@ -60,6 +61,7 @@ def cmd_list(_: argparse.Namespace) -> int:
 def cmd_add(args: argparse.Namespace) -> int:
     item_id = add_item(args.url, args.size, args.color)
     print(f"Added item {item_id} (size {args.size})")
+    update_timer(check_now=True)
     return 0
 
 
@@ -68,6 +70,7 @@ def cmd_remove(args: argparse.Namespace) -> int:
         print(f"ERROR: No item with id {args.id}", file=sys.stderr)
         return 1
     print(f"Removed item {args.id}")
+    update_timer()
     return 0
 
 
@@ -76,6 +79,7 @@ def cmd_pause(args: argparse.Namespace) -> int:
         print(f"ERROR: No item with id {args.id}", file=sys.stderr)
         return 1
     print(f"Paused item {args.id}")
+    update_timer()
     return 0
 
 
@@ -84,6 +88,7 @@ def cmd_resume(args: argparse.Namespace) -> int:
         print(f"ERROR: No item with id {args.id}", file=sys.stderr)
         return 1
     print(f"Resumed item {args.id}")
+    update_timer(check_now=True)
     return 0
 
 
@@ -114,6 +119,7 @@ def cmd_check(_: argparse.Namespace) -> int:
 
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
     asyncio.run(run_once())
+    update_timer()  # boot and `zara enable` start the timer even with nothing to check
     return 0
 
 

@@ -22,6 +22,7 @@ def init_db():
                 active BOOLEAN DEFAULT TRUE,
                 in_stock BOOLEAN DEFAULT FALSE,
                 in_stock_since TIMESTAMPTZ,
+                last_in_stock_at TIMESTAMPTZ,
                 last_status VARCHAR(50),
                 last_checked_at TIMESTAMPTZ,
                 created_at TIMESTAMPTZ DEFAULT NOW()
@@ -31,6 +32,9 @@ def init_db():
             "ALTER TABLE zara_items ADD COLUMN IF NOT EXISTS in_stock_since TIMESTAMPTZ"
         )
         conn.execute("ALTER TABLE zara_items ADD COLUMN IF NOT EXISTS color VARCHAR(100)")
+        conn.execute(
+            "ALTER TABLE zara_items ADD COLUMN IF NOT EXISTS last_in_stock_at TIMESTAMPTZ"
+        )
         conn.execute("""
             CREATE TABLE IF NOT EXISTS zara_config (
                 key VARCHAR(100) PRIMARY KEY,
@@ -154,10 +158,12 @@ def set_item_active(item_id: int, active: bool) -> bool:
 
 def update_item_status(item_id: int, name: str, in_stock: bool, last_status: str):
     """Store the result of a successful check; in_stock_since follows in_stock."""
+    # Right-hand sides see the old row: last_in_stock_at is the previous check, if that was in stock.
     with get_connection() as conn:
         conn.execute(
             """UPDATE zara_items
                SET name = %s,
+                   last_in_stock_at = CASE WHEN in_stock THEN last_checked_at ELSE last_in_stock_at END,
                    in_stock = %s,
                    in_stock_since = CASE WHEN %s THEN COALESCE(in_stock_since, NOW()) END,
                    last_status = %s,

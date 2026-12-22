@@ -30,6 +30,7 @@ from auth import (
 )
 from config import AUTH_ENABLED, SESSION_MAX_AGE, SESSION_SECRET
 from db import init_db, get_all_items, add_item, delete_item, set_item_active, get_config, update_config
+from systemd import update_timer
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 log = logging.getLogger(__name__)
@@ -238,18 +239,21 @@ def create_item(
     if not size_to_check.strip():
         return _redirect("Size is required", "err")
     add_item(url, size_to_check.strip(), color.strip() or None)
+    update_timer(check_now=True)
     return _redirect("Item added")
 
 
 @app.post("/items/{item_id}/delete")
 def remove_item(_: Auth, item_id: int):
     delete_item(item_id)
+    update_timer()
     return _redirect("Item deleted")
 
 
 @app.post("/items/{item_id}/toggle")
 def toggle_item(_: Auth, item_id: int, active: str = Form("0")):
     set_item_active(item_id, active == "1")
+    update_timer(check_now=active == "1")
     return _redirect()
 
 

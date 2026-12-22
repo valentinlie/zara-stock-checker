@@ -8,7 +8,8 @@ The design is scale-to-zero:
   hit; the web app shuts itself down again after being idle (see ``main.py``).
 
 The check cadence lives in the DB (``check_interval``); :func:`sync_timer`
-projects that value onto the timer unit and reloads systemd.
+projects that value onto the timer unit and reloads systemd. The timer only runs
+while there are active items; :func:`update_timer` starts and stops it.
 """
 
 import logging
@@ -17,7 +18,7 @@ import subprocess
 from pathlib import Path
 
 import config
-from db import get_config
+from db import get_active_items, get_config
 
 log = logging.getLogger(__name__)
 
@@ -112,3 +113,19 @@ def sync_timer() -> None:
     _write(CHECK_TIMER, _timer_unit())
     _systemctl("daemon-reload")
     _systemctl("try-restart", CHECK_TIMER)
+
+
+def update_timer(check_now: bool = False) -> None:
+    """Stop the timer when no item is active; with ``check_now``, start it and check.
+
+    Only starts/stops, never enables: ``zara enable``/``disable`` stays the master
+    switch, so adding an item does not revive a service the user turned off.
+    """
+    if _systemctl("is-enabled", "--quiet", CHECK_TIMER) != 0:
+        return
+    if not get_active_items():
+        _systemctl("stop", CHECK_TIMER)
+    elif check_now:
+        _systemctl("start", CHECK_TIMER)
+        # Starting the timer alone only checks once the interval since the last run is over.
+        _systemctl("start", "--no-block", CHECK_SERVICE)

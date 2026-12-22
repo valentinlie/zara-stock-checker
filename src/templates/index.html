@@ -54,6 +54,7 @@
                     <span class="badge badge-neutral">{{ item.last_status | replace('_', ' ') }}</span>
                     {% endif %}
                     {% if not item.active %}<span class="badge badge-neutral">Disabled</span>{% endif %}
+                    {% if not item.in_stock and item.last_in_stock_at %}<br><small class="muted">Last in stock: {{ item.last_in_stock_at.strftime('%d %b %H:%M') }}</small>{% endif %}
                 </td>
                 <td class="muted">{{ item.last_checked_at.strftime('%d %b %H:%M') if item.last_checked_at else 'Never' }}</td>
                 <td class="actions">
