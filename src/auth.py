@@ -2,8 +2,9 @@
 
 This is a single-owner dashboard, so there is no user table: every registered
 passkey belongs to the one account described by ``USER_HANDLE``/``USER_NAME``.
-A successful assertion flips a signed session cookie, and ``require_auth``
-guards the routes from then on.
+A successful assertion stores the passkey's id in a signed session cookie, and
+``require_auth`` guards the routes from then on. Removing a passkey therefore
+also signs out every session that was opened with it.
 
 Registering a passkey requires either an already signed-in session or the
 enrolment token from config.py (``/passkeys?token=...``). There is no
@@ -50,6 +51,7 @@ USER_NAME = "vale"
 _REG_CHALLENGE = "reg_challenge"
 _AUTH_CHALLENGE = "auth_challenge"
 _ENROL_OK = "enrol_ok"
+_CREDENTIAL = "credential_id"
 
 
 class NotAuthenticated(Exception):
@@ -58,9 +60,7 @@ class NotAuthenticated(Exception):
 
 def require_auth(request: Request) -> str:
     """Route dependency. Returns the user name, or bounces to the login page."""
-    if not AUTH_ENABLED:
-        return USER_NAME
-    if not request.session.get("authenticated"):
+    if not is_authenticated(request):
         raise NotAuthenticated
     return USER_NAME
 
@@ -71,7 +71,13 @@ def not_authenticated_handler(request: Request, _exc: Exception) -> Response:
 
 def is_authenticated(request: Request) -> bool:
     """Whether the visitor may see the dashboard — always, once auth is switched off."""
-    return not AUTH_ENABLED or bool(request.session.get("authenticated"))
+    return not AUTH_ENABLED or _signed_in(request)
+
+
+def _signed_in(request: Request) -> bool:
+    """Whether the passkey this session was opened with is still registered."""
+    credential_id = request.session.get(_CREDENTIAL)
+    return bool(credential_id) and db.get_credential(credential_id) is not None
 
 
 def _token_hash(token: str) -> str:
@@ -105,10 +111,10 @@ def registration_allowed(request: Request) -> bool:
     """
     if not AUTH_ENABLED:
         return False
-    return bool(request.session.get("authenticated")) or bool(request.session.get(_ENROL_OK))
+    return bool(request.session.get(_ENROL_OK)) or _signed_in(request)
 
 
-def complete_enrolment(request: Request) -> None:
+def complete_enrolment(request: Request, credential_id: str) -> None:
     """Enrolling doubles as a login; burn the token so its link cannot be reused.
 
     Only a token-unlocked enrolment spends the token — an already signed-in
@@ -118,7 +124,9 @@ def complete_enrolment(request: Request) -> None:
     if by_token and REGISTRATION_TOKEN:
         db.consume_token(_token_hash(REGISTRATION_TOKEN))
         log.info("Enrolment token spent; the link no longer works")
-    request.session["authenticated"] = True
+    # Adding a spare key must not tie this session to the other device's key.
+    if not _signed_in(request):
+        request.session[_CREDENTIAL] = credential_id
 
 
 def _descriptors() -> list[PublicKeyCredentialDescriptor]:
@@ -150,8 +158,9 @@ def registration_options(request: Request) -> dict[str, Any]:
     return json.loads(options_to_json(options))
 
 
-def verify_registration(request: Request, credential: dict[str, Any], label: str | None) -> None:
-    """Verify the attestation and store the new passkey. Raises on any mismatch."""
+def verify_registration(request: Request, credential: dict[str, Any], label: str | None) -> str:
+    """Verify the attestation and store the new passkey. Returns its id; raises
+    on any mismatch."""
     challenge = request.session.pop(_REG_CHALLENGE, None)
     if not challenge:
         raise ValueError("No registration in progress — reload the page and try again.")
@@ -164,14 +173,16 @@ def verify_registration(request: Request, credential: dict[str, Any], label: str
     )
 
     transports = credential.get("response", {}).get("transports") or []
+    credential_id = bytes_to_base64url(verified.credential_id)
     db.add_credential(
-        credential_id=bytes_to_base64url(verified.credential_id),
+        credential_id=credential_id,
         public_key=verified.credential_public_key,
         sign_count=verified.sign_count,
         transports=",".join(transports) or None,
         label=(label or "").strip() or "Passkey",
     )
     log.info("Registered new passkey (label=%s)", label)
+    return credential_id
 
 
 # ── Authentication ────────────────────────────────────────────────────────────
@@ -209,7 +220,7 @@ def verify_authentication(request: Request, credential: dict[str, Any]) -> None:
     db.touch_credential(stored["credential_id"], verified.new_sign_count)
     # Drop any pre-login session state before granting access.
     request.session.clear()
-    request.session["authenticated"] = True
+    request.session[_CREDENTIAL] = stored["credential_id"]
     log.info("Passkey login succeeded (label=%s)", stored["label"])
 
 

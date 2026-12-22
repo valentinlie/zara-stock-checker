@@ -32,6 +32,9 @@ CHECK_TIMER = "zara-check.timer"
 WEB_SOCKET = "zara-web.socket"
 WEB_SERVICE = "zara-web.service"
 
+# systemd wants IPv6 addresses in brackets.
+LISTEN = f"[{WEB_HOST}]:{WEB_PORT}" if ":" in WEB_HOST else f"{WEB_HOST}:{WEB_PORT}"
+
 CONTROL_UNITS = [CHECK_TIMER, WEB_SOCKET]
 
 
@@ -81,7 +84,7 @@ ExecStart={UV} run python src/cli.py check
 Description=Zara web UI socket (on-demand)
 
 [Socket]
-ListenStream={WEB_PORT}
+ListenStream={LISTEN}
 
 [Install]
 WantedBy=sockets.target

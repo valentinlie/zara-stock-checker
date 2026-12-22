@@ -4,6 +4,7 @@ import signal
 import logging
 import time
 from contextlib import asynccontextmanager
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Annotated
 
@@ -48,18 +49,18 @@ async def _idle_watchdog(app: FastAPI) -> None:
             return
 
 
-def _warn_about_auth() -> None:
+def _check_auth_config() -> None:
     if not AUTH_ENABLED:
         log.warning("AUTH_ENABLED is False — the dashboard is served with NO authentication. "
                     "Only do this when it is unreachable from the network.")
-    elif SESSION_SECRET == "change_me":
-        log.warning("SESSION_SECRET is still the placeholder from config.py — anyone who knows "
-                    "it can forge a login cookie. Set it to a random value.")
+    elif SESSION_SECRET in ("", "change_me"):
+        raise RuntimeError("SESSION_SECRET in config.py is empty or still the placeholder, so "
+                           "anyone could forge a login cookie. Set it to a random value.")
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    _warn_about_auth()
+    _check_auth_config()
     init_db()
     app.state.last_request = time.monotonic()
     watchdog = asyncio.create_task(_idle_watchdog(app)) if IDLE_TIMEOUT > 0 else None
@@ -186,10 +187,10 @@ async def register_verify(request: Request):
         raise HTTPException(status_code=403, detail="A passkey is already registered.")
     body = await request.json()
     try:
-        verify_registration(request, body.get("credential", {}), body.get("label"))
+        credential_id = verify_registration(request, body.get("credential", {}), body.get("label"))
     except Exception as exc:
         return _fail(exc)
-    complete_enrolment(request)
+    complete_enrolment(request, credential_id)
     return {"ok": True}
 
 
@@ -203,10 +204,19 @@ def delete_passkey(_: Auth, credential_id: str):
 
 @app.get("/", response_class=HTMLResponse)
 def index(request: Request, _: Auth, msg: str = "", t: str = "ok"):
+    items = get_all_items()
+    config = get_config()
+    active = [i for i in items if i["active"]]
+    last_ok = max((i["last_checked_at"] for i in active if i["last_checked_at"]), default=None)
+    # Two missed intervals, plus slack for boot delay and a slow pass.
+    max_age = timedelta(seconds=2 * int(config["check_interval"]) + 120)
     return templates.TemplateResponse("index.html", {
         "request": request,
-        "items": get_all_items(),
-        "config": get_config(),
+        "items": items,
+        "config": config,
+        "has_active": bool(active),
+        "last_ok": last_ok,
+        "overdue": last_ok is None or datetime.now(timezone.utc) - last_ok > max_age,
         "msg": msg,
         "msg_type": t,
         "auth_enabled": AUTH_ENABLED,
@@ -218,6 +228,7 @@ def create_item(
     _: Auth,
     url: str = Form(...),
     size_to_check: str = Form(...),
+    color: str = Form(""),
 ):
     url = url.strip()
     if not url:
@@ -226,7 +237,7 @@ def create_item(
         return _redirect("Only Zara URLs are supported", "err")
     if not size_to_check.strip():
         return _redirect("Size is required", "err")
-    add_item(url, size_to_check.strip())
+    add_item(url, size_to_check.strip(), color.strip() or None)
     return _redirect("Item added")
 
 

@@ -8,6 +8,8 @@ DB_NAME     = "zara_stock_checker"
 
 # ── Web server ──────────────────────────────────────────────────────────────
 
+# IP address the web UI listens on, not a hostname. "127.0.0.1" = this machine only,
+# "::" = every interface including IPv6 (needed on Uberspace: its proxy uses IPv6).
 HOST = "0.0.0.0"
 PORT = 8000          # the port the web UI binds / the systemd socket listens on
 
@@ -27,7 +29,8 @@ RP_ID   = "zara.example.de"
 RP_NAME = "Zara Stock Checker"
 ORIGIN  = "https://zara.example.de"
 
-# Signs the login cookie. Generate with:
+# Signs the login cookie. The web UI refuses to start with the placeholder.
+# Generate with:
 #   python -c "import secrets; print(secrets.token_urlsafe(32))"
 # Changing it logs you out; it does not invalidate the passkey.
 SESSION_SECRET  = "change_me"

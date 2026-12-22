@@ -1,212 +1,113 @@
-<!DOCTYPE html>
-<html lang="en">
-<head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Stock Checker</title>
-  <style>
-    *, *::before, *::after { box-sizing: border-box; }
-    body { font-family: system-ui, -apple-system, sans-serif; margin: 0; padding: 28px 20px; background: #f3f4f6; color: #111; max-width: 900px; margin-inline: auto; }
-    h1  { font-size: 20px; font-weight: 700; margin: 0 0 20px; }
-    h2  { font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .6px; color: #6b7280; margin: 0 0 14px; }
-    section { background: #fff; border: 1px solid #e5e7eb; border-radius: 8px; padding: 20px; margin-bottom: 16px; }
-    /* flash */
-    .flash { padding: 10px 14px; border-radius: 6px; margin-bottom: 16px; font-size: 13px; }
-    .ok  { background: #f0fdf4; border: 1px solid #bbf7d0; color: #15803d; }
-    .err { background: #fef2f2; border: 1px solid #fecaca; color: #dc2626; }
-    /* status bar */
-    .status-bar { display: flex; align-items: center; gap: 8px; font-size: 13px; color: #6b7280; margin-bottom: 16px; }
-    .status-dot { width: 8px; height: 8px; border-radius: 50%; background: #22c55e; display: inline-block; }
-    /* table */
-    table { width: 100%; border-collapse: collapse; font-size: 14px; }
-    th { font-size: 11px; text-transform: uppercase; letter-spacing: .5px; color: #9ca3af; text-align: left; padding: 6px 10px; border-bottom: 1px solid #e5e7eb; }
-    td { padding: 8px 10px; border-bottom: 1px solid #f3f4f6; vertical-align: middle; }
-    tr:last-child td { border-bottom: none; }
-    .url-cell { max-width: 250px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    .url-cell a { color: #2563eb; text-decoration: none; }
-    .url-cell a:hover { text-decoration: underline; }
-    /* stock indicators */
-    .stock-badge { display: inline-block; font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 4px; text-transform: uppercase; }
-    .stock-in     { background: #dcfce7; color: #16a34a; }
-    .stock-out    { background: #fee2e2; color: #dc2626; }
-    .stock-low    { background: #fef9c3; color: #a16207; }
-    .stock-none   { background: #f3f4f6; color: #9ca3af; }
-    .stock-coming { background: #eff6ff; color: #2563eb; }
-    .stock-error  { background: #fef2f2; color: #dc2626; font-style: italic; }
-    /* item name */
-    .item-name { font-weight: 500; font-size: 13px; color: #374151; }
-    .item-name-missing { color: #9ca3af; font-style: italic; font-size: 13px; }
-    /* checked time */
-    .checked-time { font-size: 12px; color: #9ca3af; }
-    /* forms */
-    .form-row { display: flex; gap: 10px; flex-wrap: wrap; align-items: flex-end; }
-    label.f  { display: flex; flex-direction: column; gap: 5px; font-size: 12px; color: #374151; font-weight: 500; }
-    label.f.grow { flex: 1; min-width: 180px; }
-    input[type=text], input[type=url], input[type=number] {
-      font-size: 14px; padding: 6px 9px; border: 1px solid #d1d5db; border-radius: 6px;
-      background: #fff; color: #111; width: 100%;
-    }
-    input:focus { outline: 2px solid #2563eb; outline-offset: -1px; }
-    input[type=number] { width: 100px; }
-    /* buttons */
-    button { cursor: pointer; font-size: 13px; padding: 7px 14px; border-radius: 6px; border: 1px solid transparent; white-space: nowrap; }
-    .btn-dark   { background: #111; color: #fff; }
-    .btn-dark:hover { background: #333; }
-    .btn-ghost  { background: #fff; color: #dc2626; border-color: #fecaca; font-size: 12px; padding: 4px 10px; }
-    .btn-ghost:hover { background: #fef2f2; }
-    .btn-link   { background: none; border: none; padding: 0; font-size: 18px; line-height: 1; cursor: pointer; }
-    .note { font-size: 12px; color: #9ca3af; margin-top: 10px; }
-    /* highlight row when in stock */
-    tr.row-in-stock { background: #f0fdf4; }
-    /* page header */
-    .page-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
-    .page-head h1 { margin-bottom: 20px; }
-    .page-head-actions { display: flex; align-items: center; gap: 12px; }
-    .page-head-actions a { font-size: 13px; color: #6b7280; text-decoration: none; }
-    .page-head-actions a:hover { color: #111; text-decoration: underline; }
-    .btn-ghost-neutral { background: #fff; color: #6b7280; border-color: #e5e7eb; font-size: 12px; padding: 4px 10px; }
-    .btn-ghost-neutral:hover { background: #f9fafb; color: #111; }
-  </style>
-</head>
-<body>
+{% extends "base.html" %}
+{% set active_page = "dashboard" %}
 
-<div class="page-head">
-  <h1>Stock Checker</h1>
-  {% if auth_enabled %}
-  <div class="page-head-actions">
-    <a href="/passkeys">Passkeys</a>
-    <form action="/logout" method="post"><button type="submit" class="btn-ghost-neutral">Log out</button></form>
-  </div>
-  {% endif %}
-</div>
+{% block content %}
+{% if msg %}<div role="alert" class="{{ 'alert-error' if msg_type == 'err' else 'alert-success' }}">{{ msg }}</div>{% endif %}
 
-<div class="status-bar">
-  <span class="status-dot"></span>
-  Checker running &middot; interval: {{ config.get('check_interval', '60') }}s
-</div>
-
-{% if msg %}
-<div class="flash {{ msg_type }}">{{ msg }}</div>
-{% endif %}
-
-<!-- ── Monitored Items ─────────────────────────────────────────────────── -->
 <section>
-  <h2>Monitored Items</h2>
-  {% if items %}
-  <table>
-    <thead>
-      <tr>
-        <th>Product</th>
-        <th>Size</th>
-        <th>Stock</th>
-        <th>Last Checked</th>
-        <th>Active</th>
-        <th></th>
-      </tr>
-    </thead>
-    <tbody>
-      {% for item in items %}
-      <tr class="{{ 'row-in-stock' if item.in_stock }}">
-        <td>
-          {% if item.name %}
-          <div class="item-name">{{ item.name }}</div>
-          {% else %}
-          <div class="item-name-missing">Not checked yet</div>
-          {% endif %}
-          <div class="url-cell"><a href="{{ item.url }}" target="_blank">{{ item.url | truncate(50) }}</a></div>
-        </td>
-        <td>{{ item.size_to_check }}</td>
-        <td>
-          {% if item.last_status is none %}
-            <span class="stock-badge stock-none">Pending</span>
-          {% elif item.last_status == 'in_stock' %}
-            <span class="stock-badge stock-in">In Stock</span>
-          {% elif item.last_status == 'low_on_stock' %}
-            <span class="stock-badge stock-low">Low Stock</span>
-          {% elif item.last_status == 'out_of_stock' %}
-            <span class="stock-badge stock-out">Out of Stock</span>
-          {% elif item.last_status == 'coming_soon' %}
-            <span class="stock-badge stock-coming">Coming Soon</span>
-          {% elif item.last_status == 'back_soon' %}
-            <span class="stock-badge stock-coming">Back Soon</span>
-          {% elif item.last_status.startswith('error') %}
-            <span class="stock-badge stock-error">Error</span>
-          {% else %}
-            <span class="stock-badge stock-none">{{ item.last_status }}</span>
-          {% endif %}
-        </td>
-        <td>
-          {% if item.last_checked_at %}
-            <span class="checked-time">{{ item.last_checked_at.strftime('%d %b %H:%M') }}</span>
-          {% else %}
-            <span class="checked-time">Never</span>
-          {% endif %}
-        </td>
-        <td>
-          <form method="post" action="/items/{{ item.id }}/toggle">
-            <input type="hidden" name="active" value="{{ '0' if item.active else '1' }}">
-            <button class="btn-link" title="{{ 'Disable' if item.active else 'Enable' }}">
-              {% if item.active %}
-                <svg width="20" height="20" viewBox="0 0 20 20" fill="#22c55e"><circle cx="10" cy="10" r="6"/></svg>
-              {% else %}
-                <svg width="20" height="20" viewBox="0 0 20 20" fill="#d1d5db"><circle cx="10" cy="10" r="6"/></svg>
-              {% endif %}
-            </button>
-          </form>
-        </td>
-        <td>
-          <form method="post" action="/items/{{ item.id }}/delete">
-            <button class="btn-ghost">Delete</button>
-          </form>
-        </td>
-      </tr>
-      {% endfor %}
-    </tbody>
-  </table>
-  {% else %}
-  <p style="color:#9ca3af;font-size:14px">No items yet. Add one below.</p>
-  {% endif %}
-</section>
+    <h2>Monitored items</h2>
+    <p class="muted">
+        {% if not has_active %}
+        <span class="badge badge-neutral">Idle</span> No active items
+        {% elif not last_ok %}
+        <span class="badge badge-failed">Waiting</span> No successful check yet
+        {% else %}
+        <span class="badge {{ 'badge-failed' if overdue else 'badge-success' }}">{{ 'Overdue' if overdue else 'Running' }}</span>
+        Last successful check: {{ last_ok.strftime('%d %b %H:%M') }}
+        {% endif %}
+        &middot; interval: {{ config.get('check_interval', '60') }}s
+    </p>
 
-<!-- ── Add Item ────────────────────────────────────────────────────────── -->
-<section>
-  <h2>Add Item</h2>
-  <form method="post" action="/items">
-    <div class="form-row">
-      <label class="f grow">
-        Zara URL
-        <input type="url" name="url" placeholder="https://www.zara.com/de/de/..." required>
-      </label>
-      <label class="f">
-        Size
-        <input type="text" name="size_to_check" placeholder="M, XL, 38..." style="width:100px" required>
-      </label>
-      <label class="f">
-        &nbsp;
-        <button class="btn-dark" type="submit">Add</button>
-      </label>
+    {% if items %}
+    <div class="overflow-auto">
+    <table>
+        <thead>
+            <tr>
+                <th>Product</th>
+                <th>Size</th>
+                <th>Stock</th>
+                <th>Last successful check</th>
+                <th></th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for item in items %}
+            <tr class="{{ 'row-in-stock' if item.in_stock }}">
+                <td><a href="{{ item.url }}" target="_blank" title="{{ item.url }}">{{ item.name or (item.url | truncate(50)) }}</a></td>
+                <td>{{ item.size_to_check }}{% if item.color %}<br><small class="muted">{{ item.color }}</small>{% endif %}</td>
+                <td>
+                    {% if item.last_status is none %}
+                    <span class="badge badge-neutral">Pending</span>
+                    {% elif item.last_status == 'in_stock' %}
+                    <span class="badge badge-success">In stock</span>
+                    {% elif item.last_status == 'low_on_stock' %}
+                    <span class="badge badge-warning">Low stock</span>
+                    {% elif item.last_status == 'out_of_stock' %}
+                    <span class="badge badge-failed">Out of stock</span>
+                    {% elif item.last_status == 'coming_soon' %}
+                    <span class="badge badge-info">Coming soon</span>
+                    {% elif item.last_status == 'back_soon' %}
+                    <span class="badge badge-info">Back soon</span>
+                    {% elif item.last_status.startswith('error') %}
+                    <span class="badge badge-warning">Error</span>
+                    {% else %}
+                    <span class="badge badge-neutral">{{ item.last_status | replace('_', ' ') }}</span>
+                    {% endif %}
+                    {% if not item.active %}<span class="badge badge-neutral">Disabled</span>{% endif %}
+                </td>
+                <td class="muted">{{ item.last_checked_at.strftime('%d %b %H:%M') if item.last_checked_at else 'Never' }}</td>
+                <td class="actions">
+                    <form method="post" action="/items/{{ item.id }}/toggle">
+                        <input type="hidden" name="active" value="{{ '0' if item.active else '1' }}">
+                        <button type="submit" class="outline {{ 'secondary' if item.active }}">{{ 'Disable' if item.active else 'Enable' }}</button>
+                    </form>
+                    <form method="post" action="/items/{{ item.id }}/delete" onsubmit="return confirm('Delete this item?')">
+                        <button type="submit" class="outline secondary">Delete</button>
+                    </form>
+                </td>
+            </tr>
+            {% endfor %}
+        </tbody>
+    </table>
     </div>
-    <p class="note">Paste a Zara product page URL and enter the target size to monitor.</p>
-  </form>
+    {% else %}
+    <p class="muted">No items yet. Add one below.</p>
+    {% endif %}
 </section>
 
-<!-- ── Configuration ──────────────────────────────────────────────────── -->
-<section>
-  <h2>Configuration</h2>
-  <form method="post" action="/config">
-    <div class="form-row">
-      <label class="f">
-        Check interval (minutes)
-        <input type="number" name="check_interval_minutes" min="1" max="1440" value="{{ config.get('check_interval', '60') | int // 60 }}" required>
-      </label>
-      <label class="f">
-        &nbsp;
-        <button class="btn-dark" type="submit">Save</button>
-      </label>
-    </div>
-    <p class="note">Changes take effect on the next checker cycle.</p>
-  </form>
-</section>
+<section class="cards">
+    <article>
+        <header><strong>Add item</strong></header>
+        <form method="post" action="/items">
+            <label>
+                Zara URL
+                <input type="url" name="url" placeholder="https://www.zara.com/de/de/..." required>
+            </label>
+            <div class="grid">
+                <label>
+                    Size
+                    <input type="text" name="size_to_check" placeholder="M, XL, 38..." required>
+                </label>
+                <label>
+                    Color (optional)
+                    <input type="text" name="color" placeholder="Marineblau" maxlength="100">
+                </label>
+            </div>
+            <p><small class="muted">Enter the color exactly as Zara names it, or leave it empty to watch all colors.</small></p>
+            <div class="form-actions"><button type="submit">Add</button></div>
+        </form>
+    </article>
 
-</body>
-</html>
+    <article>
+        <header><strong>Configuration</strong></header>
+        <form method="post" action="/config">
+            <label>
+                Check interval (minutes)
+                <input type="number" name="check_interval_minutes" min="1" max="1440" value="{{ config.get('check_interval', '60') | int // 60 }}" required>
+            </label>
+            <p><small class="muted">Changes take effect on the next checker cycle.</small></p>
+            <div class="form-actions"><button type="submit" class="secondary">Save</button></div>
+        </form>
+    </article>
+</section>
+{% endblock %}

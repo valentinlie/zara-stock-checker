@@ -1,27 +1,22 @@
-<!DOCTYPE html>
-<html lang="en">
-<head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Sign in — Stock Checker</title>
-  {% include "_auth_head.html" %}
-</head>
-<body>
+{% extends "base.html" %}
 
-<h1>Stock Checker</h1>
-<p class="sub">Unlock the dashboard with your passkey.</p>
+{% block title %}Sign in — Stock Checker{% endblock %}
 
-<section>
-  <div id="error" class="flash err" style="display: none;"></div>
-  {% if not has_credentials %}
-  <div class="flash err">
-    No passkey is registered yet. Open <code>/passkeys?token=&lt;your token&gt;</code>
-    to enrol one — the token is REGISTRATION_TOKEN in config.py.
-  </div>
-  {% endif %}
-  <button id="login" type="button" class="btn-dark">Sign in with passkey</button>
-  <noscript><p class="flash err">Passkey sign-in needs JavaScript.</p></noscript>
-</section>
+{% block content %}
+<article class="narrow">
+    <h2>Sign in</h2>
+    <p>Unlock the dashboard with your passkey.</p>
+
+    <div id="error" class="alert-error" role="alert" style="display: none;"></div>
+    {% if not has_credentials %}
+    <div class="alert-error">
+        No passkey is registered yet. Open <code>/passkeys?token=&lt;your token&gt;</code>
+        to enrol one — the token is REGISTRATION_TOKEN in config.py.
+    </div>
+    {% endif %}
+    <button id="login" type="button">Sign in with passkey</button>
+    <noscript><p class="alert-error">Passkey sign-in needs JavaScript.</p></noscript>
+</article>
 
 {% include "_webauthn_js.html" %}
 <script>
@@ -58,6 +53,4 @@ button.addEventListener('click', async () => {
     }
 });
 </script>
-
-</body>
-</html>
+{% endblock %}

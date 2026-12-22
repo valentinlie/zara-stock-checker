@@ -1,6 +1,6 @@
 # Zara Stock Checker
 
-Monitors Zara product pages for size availability and sends notifications via the `hermes` agent (XMPP) when an item comes back in stock — and again when it sells out.
+Monitors Zara product pages for size availability and logs when an item comes back in stock — and again when it sells out. Notifications are not wired up yet: `notify()` in `src/checker.py` is the place for them.
 
 - Uses Zara's JSON API directly via `httpx`
 - Checks run as a short-lived, scale-to-zero systemd timer (nothing resident between polls)
@@ -76,6 +76,7 @@ cadence, and the service:
 ```bash
 uv run python src/cli.py list
 uv run python src/cli.py add "<zara-url>" M
+uv run python src/cli.py add "<zara-url>" M --color Marineblau
 uv run python src/cli.py set-interval 5   # minutes; rewrites the timer
 uv run python src/cli.py check             # run one poll now and exit
 uv run python src/cli.py status            # timer + web-UI status
@@ -89,12 +90,18 @@ including `install`/`sync`/`enable`/`disable` for the systemd units.
 ## Usage
 
 1. Open the web UI
-2. Paste a Zara product URL and enter the size to monitor (e.g. `M`, `XL`, `38`)
+2. Paste a Zara product URL and enter the size to monitor (e.g. `M`, `XL`, `38`), plus optionally the color exactly as Zara names it (empty = any color)
 3. The `zara-check.timer` polls each active item on its interval and updates stock status
 4. Configure the check interval in the settings section (this rewrites the timer)
-5. When a size comes back in stock, you get one notification via the `hermes` agent (XMPP); you get a second one when it sells out again, including how long it was available
+5. When a size comes back in stock, one message is logged (`cli.py logs`); a second one follows when it sells out again, including how long it was available
 
-Notifications are edge-triggered: exactly one message per stock transition, not one per check. Requires the `hermes` CLI to be installed and on `PATH`.
+Messages are edge-triggered: one per stock transition, not one per check. A failed check leaves the stock state alone.
+
+## Tests
+
+```bash
+uv run python -m unittest discover tests
+```
 
 ## Passkeys
 
@@ -106,10 +113,10 @@ The dashboard authenticates with WebAuthn ([py_webauthn](https://github.com/duo-
 
 **Enrolling a key.** There is no anonymous enrolment — a fresh deployment is never up for grabs. Registering requires either an already signed-in session or the `REGISTRATION_TOKEN` from `config.py`, passed as `https://zara.valentinl.de/passkeys?token=<token>`. The token is validated once, remembered in the session, then dropped from the URL by a redirect; registering spends the unlock and signs you in. A wrong token is logged and changes nothing. The token is **single-use**: registering with it records its SHA-256 in `zara_consumed_tokens` and the link stops working, so it cannot be replayed out of your browser history or the reverse proxy's access log. Adding further keys while signed in does not spend it. To enrol again, put a new value in `config.py`.
 
-**Managing keys.** Once signed in, `/passkeys` lists the registered keys and lets you add or remove them — no token needed while signed in. Adding a second one (e.g. your phone as well as your laptop) is worth doing.
+**Managing keys.** Once signed in, `/passkeys` lists the registered keys and lets you add or remove them — no token needed while signed in. Adding a second one (e.g. your phone as well as your laptop) is worth doing. Removing a key also signs out every session opened with it, so that is what to do with a lost device.
 
 **Locked out?** Set a fresh `REGISTRATION_TOKEN` in `config.py`, restart, and enrol again via `/passkeys?token=...`. Only if you also want to clear the old keys:
 
 ```bash
-psql -d vali -c "DELETE FROM zara_credentials"
+psql -d zara_stock_checker -c "DELETE FROM zara_credentials"
 ```

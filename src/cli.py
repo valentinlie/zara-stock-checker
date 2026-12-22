@@ -10,6 +10,7 @@ Commands fall into three groups:
 """
 
 import argparse
+import logging
 import subprocess
 import sys
 
@@ -19,6 +20,7 @@ from db import (
     delete_item,
     set_item_active,
     get_config,
+    init_db,
     update_config,
 )
 from systemd import (
@@ -56,7 +58,7 @@ def cmd_list(_: argparse.Namespace) -> int:
 
 
 def cmd_add(args: argparse.Namespace) -> int:
-    item_id = add_item(args.url, args.size)
+    item_id = add_item(args.url, args.size, args.color)
     print(f"Added item {item_id} (size {args.size})")
     return 0
 
@@ -108,10 +110,9 @@ def cmd_check(_: argparse.Namespace) -> int:
     """Run one polling pass and exit — this is what the timer fires."""
     import asyncio
 
-    from db import init_db
     from checker import run_once
 
-    init_db()
+    logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
     asyncio.run(run_once())
     return 0
 
@@ -179,6 +180,7 @@ def main() -> int:
     p_add = sub.add_parser("add", help="Add an item to monitor")
     p_add.add_argument("url", help="Zara product URL")
     p_add.add_argument("size", help="Size to watch (e.g. M, XL, 38)")
+    p_add.add_argument("--color", help="Color name as shown on the product page (default: any)")
     p_add.set_defaults(func=cmd_add)
 
     for name, help_text, func in [
@@ -217,6 +219,9 @@ def main() -> int:
     p_logs.set_defaults(func=cmd_logs)
 
     args = parser.parse_args()
+    # The service commands must keep working while the database is down.
+    if args.func not in (cmd_enable, cmd_disable, cmd_status, cmd_logs):
+        init_db()
     return args.func(args)
 
 

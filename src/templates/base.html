@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>{% block title %}Stock Checker{% endblock %}</title>
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@picocss/pico@2/css/pico.min.css">
+    <style>
+        /* header */
+        .site-header { position: sticky; top: 0; z-index: 10; background: var(--pico-background-color);
+            border-bottom: 1px solid var(--pico-muted-border-color); box-shadow: 0 1px 8px rgba(0,0,0,0.04); margin-bottom: 1.5rem; }
+        .site-header nav { flex-wrap: wrap; }
+        .brand { display: flex; align-items: center; gap: 0.6rem; text-decoration: none; color: var(--pico-color); font-weight: 700; letter-spacing: -0.01em; }
+        .brand-logo { display: grid; place-items: center; width: 2rem; height: 2rem; border-radius: 0.5rem;
+            background: linear-gradient(135deg, var(--pico-primary), #4b2e83); color: #fff; font-size: 1rem; }
+        .site-header nav a:not(.brand) { border-radius: 999px; padding: 0.35rem 0.8rem; text-decoration: none; color: var(--pico-muted-color); }
+        .site-header nav a:not(.brand):hover { color: var(--pico-color); background: rgba(127,127,127,0.1); }
+        .site-header nav a.active { color: var(--pico-primary-inverse); background: var(--pico-primary-background); font-weight: 600; }
+        .site-header nav form { margin: 0; }
+        .site-header nav button { padding: 0.35rem 0.8rem; font-size: 0.85rem; margin: 0; }
+        .alert-success { color: #2a7a2a; background: #e6f4e6; padding: 0.5rem 1rem; border-radius: 4px; margin: 0.5rem 0 1rem; }
+        .alert-error { color: #a33; background: #fde8e8; padding: 0.5rem 1rem; border-radius: 4px; margin: 0.5rem 0 1rem; }
+        .badge { display: inline-block; padding: 0.15rem 0.5rem; border-radius: 3px; font-size: 0.8rem; white-space: nowrap; }
+        .badge-success { background: #d4edda; color: #155724; }
+        .badge-failed { background: #f8d7da; color: #721c24; }
+        .badge-warning { background: #fff3cd; color: #856404; }
+        .badge-info { background: #cce5ff; color: #004085; }
+        .badge-neutral { background: #e2e3e5; color: #383d41; }
+        table { font-size: 0.9rem; }
+        .actions { white-space: nowrap; text-align: right; }
+        .actions form { display: inline; }
+        .actions button { margin: 0 0.15rem; padding: 0.25rem 0.5rem; font-size: 0.8rem; width: auto; }
+        /* Pico stretches submit buttons to full width. */
+        .form-actions button { width: auto; margin-bottom: 0; }
+        section { margin-top: 2rem; }
+        .narrow { max-width: 30rem; margin: 3rem auto; }
+        .muted { color: var(--pico-muted-color); }
+        /* dashboard */
+        .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(18rem, 100%), 1fr)); gap: 1rem; align-items: start; }
+        .cards article { margin: 0; }
+        .row-in-stock { --pico-background-color: #f0f9f0; }
+    </style>
+</head>
+<body>
+    <header class="site-header">
+    <nav class="container">
+        <ul>
+            <li><a href="/" class="brand"><span class="brand-logo" aria-hidden="true">🛍️</span>Stock Checker</a></li>
+        </ul>
+        {% if auth_enabled or authenticated %}
+        <ul>
+            <li><a href="/" {% if active_page == "dashboard" %}class="active" aria-current="page"{% endif %}>Dashboard</a></li>
+            <li><a href="/passkeys" {% if active_page == "passkeys" %}class="active" aria-current="page"{% endif %}>Passkeys</a></li>
+            <li>
+                <form method="post" action="/logout">
+                    <button type="submit" class="secondary outline">Log out</button>
+                </form>
+            </li>
+        </ul>
+        {% endif %}
+    </nav>
+    </header>
+    <main class="container">
+        {% block content %}{% endblock %}
+    </main>
+</body>
+</html>

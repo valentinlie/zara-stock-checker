@@ -1,65 +1,57 @@
-<!DOCTYPE html>
-<html lang="en">
-<head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Passkeys — Stock Checker</title>
-  {% include "_auth_head.html" %}
-</head>
-<body>
+{% extends "base.html" %}
+{% set active_page = "passkeys" %}
 
-<h1>Passkeys</h1>
+{% block title %}Passkeys — Stock Checker{% endblock %}
+
+{% block content %}
+<h2>Passkeys</h2>
 {% if authenticated %}
-<p class="sub">Keys that can unlock this dashboard. <a href="/">Back to dashboard</a></p>
+<p class="muted">Keys that can unlock this dashboard.</p>
 {% else %}
-<p class="sub">Register the passkey that will unlock this dashboard.</p>
-{% endif %}
-
-{% if not authenticated %}
-<div class="flash ok">
-  Enrolment unlocked with your token. Register a key now — it signs you in and the
-  unlock is spent.
+<p class="muted">Register the passkey that will unlock this dashboard.</p>
+<div class="alert-success">
+    Enrolment unlocked with your token. Register a key now — it signs you in and the
+    unlock is spent.
 </div>
 {% endif %}
 
-<div id="error" class="flash err" style="display: none;"></div>
+<div id="error" class="alert-error" role="alert" style="display: none;"></div>
 
 {% if credentials %}
-<section>
-  <h2>Registered</h2>
-  <table>
+<div class="overflow-auto">
+<table>
     <thead>
-      <tr><th>Name</th><th>Added</th><th>Last used</th><th></th></tr>
+        <tr><th>Name</th><th>Added</th><th>Last used</th><th></th></tr>
     </thead>
     <tbody>
-      {% for cred in credentials %}
-      <tr>
-        <td>{{ cred.label }}</td>
-        <td>{{ cred.created_at.strftime('%d.%m.%Y') }}</td>
-        <td>{{ cred.last_used_at.strftime('%d.%m.%Y %H:%M') if cred.last_used_at else '—' }}</td>
-        <td>
-          <form action="/passkeys/{{ cred.credential_id }}/delete" method="post"
-                onsubmit="return confirm('Remove this passkey?{% if credentials|length == 1 %} It is the only one — removing it reopens first-run setup to anyone who can reach this page.{% endif %}');">
-            <button type="submit" class="btn-ghost">Remove</button>
-          </form>
-        </td>
-      </tr>
-      {% endfor %}
+        {% for cred in credentials %}
+        <tr>
+            <td>{{ cred.label }}</td>
+            <td>{{ cred.created_at.strftime('%d.%m.%Y') }}</td>
+            <td>{{ cred.last_used_at.strftime('%d.%m.%Y %H:%M') if cred.last_used_at else '—' }}</td>
+            <td class="actions">
+                <form action="/passkeys/{{ cred.credential_id }}/delete" method="post"
+                      onsubmit="return confirm('Remove this passkey?{% if credentials|length == 1 %} It is the only one — once you are signed out, you need a fresh REGISTRATION_TOKEN in config.py to get back in.{% endif %}');">
+                    <button type="submit" class="secondary outline">Remove</button>
+                </form>
+            </td>
+        </tr>
+        {% endfor %}
     </tbody>
-  </table>
-</section>
+</table>
+</div>
 {% endif %}
 
-<section>
-  <h2>Add a passkey</h2>
-  <form id="register-form">
-    <label class="f">
-      Name
-      <input type="text" id="label" name="label" placeholder="e.g. Laptop Touch ID" maxlength="60">
-    </label>
-    <button id="register" type="submit" class="btn-dark">Register a passkey</button>
-  </form>
-</section>
+<article>
+    <header><strong>Add a passkey</strong></header>
+    <form id="register-form">
+        <label>
+            Name
+            <input type="text" id="label" name="label" placeholder="e.g. Laptop Touch ID" maxlength="60">
+        </label>
+        <div class="form-actions"><button id="register" type="submit">Register a passkey</button></div>
+    </form>
+</article>
 
 {% include "_webauthn_js.html" %}
 <script>
@@ -104,6 +96,4 @@ form.addEventListener('submit', async (event) => {
     }
 });
 </script>
-
-</body>
-</html>
+{% endblock %}

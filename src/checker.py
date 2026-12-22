@@ -1,20 +1,13 @@
 import re
 import asyncio
 import logging
-from datetime import timedelta
+from datetime import datetime, timedelta, timezone
 
 import httpx
 
-from db import (
-    get_active_items,
-    update_item_status,
-    mark_in_stock_since,
-    clear_in_stock_since,
-)
+from db import get_active_items, set_item_error, update_item_status
 
 log = logging.getLogger(__name__)
-
-PRODUCT_ID_RE = re.compile(r"p(\d{8})")
 
 HEADERS = {
     "User-Agent": "Mozilla/5.0 (X11; Linux x86_64; rv:137.0) Gecko/20100101 Firefox/137.0",
@@ -34,51 +27,47 @@ def normalize_zara_url(url: str) -> str:
 
 
 async def check_item(client: httpx.AsyncClient, item: dict) -> None:
+    """Check one item and report a stock change. Raises if the check fails."""
     url = normalize_zara_url(item["url"].split("?")[0])
-    url += "?ajax=true"
-
-    try:
-        resp = await client.get(url, headers=HEADERS, follow_redirects=True)
-        resp.raise_for_status()
-        data = resp.json()
-    except Exception as e:
-        log.warning("Failed to fetch %s: %s", item["url"], e)
-        update_item_status(item["id"], None, False, f"error: {e}")
-        return
-
-    product = data.get("product")
+    resp = await client.get(url + "?ajax=true", headers=HEADERS, follow_redirects=True)
+    resp.raise_for_status()
+    product = resp.json().get("product")
     if not product:
-        update_item_status(item["id"], None, False, "error: no product data")
-        return
+        raise ValueError("no product data")
 
-    product_name = product.get("name", "")
     target_size = item["size_to_check"].strip().upper()
-    found_stock = False
-    status = "out_of_stock"
+    target_color = (item["color"] or "").strip().upper()
+    colors = [
+        c for c in product["detail"]["colors"]
+        if not target_color or (c.get("name") or "").strip().upper() == target_color
+    ]
+    sizes = [
+        (c.get("name") or "", s["availability"])
+        for c in colors for s in c["sizes"]
+        if s["name"].strip().upper() == target_size
+    ]
+    available = [(c, a) for c, a in sizes if a in ("in_stock", "low_on_stock")]
 
-    for color in product.get("detail", {}).get("colors", []):
-        for size in color.get("sizes", []):
-            size_name = size.get("name", "").strip().upper()
-            availability = size.get("availability", "out_of_stock")
-            if size_name == target_size:
-                if availability in ("in_stock", "low_on_stock"):
-                    found_stock = True
-                    status = availability
-                elif not found_stock:
-                    status = availability
+    if sizes:
+        status = (available or sizes)[0][1]
+    elif target_color and not colors:
+        status = "color_not_found"
+    else:
+        status = "size_not_found"
 
-    was_in_stock = item["in_stock"]
-    update_item_status(item["id"], product_name, found_stock, status)
+    name = product.get("name") or ""
+    if available and not item["in_stock"]:
+        in_colors = ", ".join(dict.fromkeys(c for c, _ in available))
+        notify(f"{name} ({in_colors}), Größe {target_size} verfügbar: {item['url']}")
+    elif item["in_stock"] and not available:
+        since = item["in_stock_since"]
+        duration = format_duration(since and datetime.now(timezone.utc) - since)
+        label = f"{name} ({item['color']})" if item["color"] else name
+        notify(f"{label}, Größe {target_size} wieder ausverkauft, "
+               f"war {duration} verfügbar: {item['url']}")
 
-    if found_stock and not was_in_stock:
-        # rising edge: just became available
-        mark_in_stock_since(item["id"])
-        await send_notification(item, product_name, target_size, status, event="available")
-    elif not found_stock and was_in_stock:
-        # falling edge: just sold out again
-        duration = clear_in_stock_since(item["id"])
-        await send_notification(item, product_name, target_size, status,
-                                event="gone", duration=duration)
+    # Saved last: if notify() raises, the next pass sees the same change and retries.
+    update_item_status(item["id"], name, bool(available), status)
 
 
 def format_duration(duration: timedelta | None) -> str:
@@ -92,42 +81,9 @@ def format_duration(duration: timedelta | None) -> str:
     return f"{minutes} Min"
 
 
-async def send_notification(
-    item: dict,
-    product_name: str,
-    size: str,
-    status: str,
-    event: str = "available",
-    duration: timedelta | None = None,
-) -> None:
-    if event == "available":
-        title = f"🛍️ {product_name} — Größe {size} verfügbar!"
-        body = (
-            f"{title}\n\n"
-            f"Status: `{status}`\n"
-            f"[Zum Artikel]({item['url']})"
-        )
-    else:  # gone
-        title = f"⚫ {product_name} — Größe {size} wieder ausverkauft"
-        body = (
-            f"{title}\n\n"
-            f"War {format_duration(duration)} verfügbar\n"
-            f"[Zum Artikel]({item['url']})"
-        )
-
-    try:
-        proc = await asyncio.create_subprocess_exec(
-            "hermes", "send", "--to", "xmpp", body,
-            stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.PIPE,
-        )
-        stdout, stderr = await proc.communicate()
-        if proc.returncode == 0:
-            log.info("XMPP notification sent for item %d (%s)", item["id"], event)
-        else:
-            log.warning("hermes send failed (rc=%d): %s", proc.returncode, stderr.decode())
-    except Exception as e:
-        log.warning("Failed to send XMPP notification: %s", e)
+def notify(message: str) -> None:
+    # shortcut: only logs, replace once a notification channel is chosen; raise on failure.
+    log.info(message)
 
 
 async def run_once() -> None:
@@ -143,7 +99,13 @@ async def run_once() -> None:
 
     async with httpx.AsyncClient(timeout=30) as client:
         for item in items:
-            await check_item(client, item)
+            try:
+                await check_item(client, item)
+            except Exception as e:
+                log.warning("Check failed for item %d (%s): %s", item["id"], item["url"], e)
+                reason = (f"HTTP {e.response.status_code}"
+                          if isinstance(e, httpx.HTTPStatusError) else type(e).__name__)
+                set_item_error(item["id"], f"error: {reason}")
             await asyncio.sleep(2)
 
     log.info("Checked %d item(s)", len(items))
