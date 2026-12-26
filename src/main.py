@@ -11,9 +11,11 @@ from typing import Annotated
 from fastapi import Depends, FastAPI, Form, HTTPException, Request
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
+from pydantic import BaseModel, Field
 from starlette.middleware.sessions import SessionMiddleware
 
 import db
+import push
 from auth import (
     NotAuthenticated,
     authentication_options,
@@ -28,7 +30,7 @@ from auth import (
     verify_authentication,
     verify_registration,
 )
-from config import AUTH_ENABLED, SESSION_MAX_AGE, SESSION_SECRET
+from config import AUTH_ENABLED, ORIGIN, SESSION_MAX_AGE, SESSION_SECRET
 from db import init_db, get_all_items, add_item, delete_item, set_item_active, get_config, update_config
 from systemd import update_timer
 
@@ -97,9 +99,11 @@ templates = Jinja2Templates(directory=str(Path(__file__).parent / "templates"))
 Auth = Annotated[str, Depends(require_auth)]
 
 
-def _redirect(msg: str = "", t: str = "ok"):
-    url = f"/?msg={msg}&t={t}" if msg else "/"
-    return RedirectResponse(url, status_code=303)
+def _redirect(request: Request, msg: str = "", t: str = "ok"):
+    """Back to the dashboard, which shows the message once."""
+    if msg:
+        request.session["flash"] = [msg, t]
+    return RedirectResponse("/", status_code=303)
 
 
 def _auth_off():
@@ -204,7 +208,8 @@ def delete_passkey(_: Auth, credential_id: str):
 # ── Routes ────────────────────────────────────────────────────────────────────
 
 @app.get("/", response_class=HTMLResponse)
-def index(request: Request, _: Auth, msg: str = "", t: str = "ok"):
+def index(request: Request, _: Auth):
+    msg, msg_type = request.session.pop("flash", ("", "ok"))
     items = get_all_items()
     config = get_config()
     active = [i for i in items if i["active"]]
@@ -219,55 +224,82 @@ def index(request: Request, _: Auth, msg: str = "", t: str = "ok"):
         "last_ok": last_ok,
         "overdue": last_ok is None or datetime.now(timezone.utc) - last_ok > max_age,
         "msg": msg,
-        "msg_type": t,
+        "msg_type": msg_type,
         "auth_enabled": AUTH_ENABLED,
+        "push_key": push.public_key(),
     })
+
+
+# No login: the browser re-fetches this in the background, also after the session expired.
+@app.get("/sw.js")
+def service_worker(request: Request):
+    return templates.TemplateResponse(
+        "sw.js", {"request": request, "push_key": push.public_key()}, media_type="text/javascript")
+
+
+class PushSubscription(BaseModel):
+    endpoint: str = Field(pattern="^https://")
+    keys: dict[str, str]
+
+
+@app.post("/push/subscribe")
+def push_subscribe(_: Auth, body: PushSubscription):
+    """Store a browser's subscription. A new one gets a test message first."""
+    subscription = body.model_dump()
+    if subscription not in db.get_push_subscriptions():
+        try:
+            push.send(subscription, "Benachrichtigungen sind aktiv", ORIGIN)
+        except Exception as exc:
+            log.warning("Test push failed: %s", exc)
+            return JSONResponse({"error": "The test notification could not be sent."}, status_code=502)
+        db.add_push_subscription(subscription)
+    return {"ok": True}
 
 
 @app.post("/items")
 def create_item(
+    request: Request,
     _: Auth,
     url: str = Form(...),
-    size_to_check: str = Form(...),
+    size_to_check: str = Form(""),
     color: str = Form(""),
 ):
     url = url.strip()
     if not url:
-        return _redirect("URL is required", "err")
+        return _redirect(request, "URL is required", "err")
     if "zara.com" not in url:
-        return _redirect("Only Zara URLs are supported", "err")
-    if not size_to_check.strip():
-        return _redirect("Size is required", "err")
+        return _redirect(request, "Only Zara URLs are supported", "err")
     add_item(url, size_to_check.strip(), color.strip() or None)
     update_timer(check_now=True)
-    return _redirect("Item added")
+    return _redirect(request, "Item added")
 
 
 @app.post("/items/{item_id}/delete")
-def remove_item(_: Auth, item_id: int):
+def remove_item(request: Request, _: Auth, item_id: int):
     delete_item(item_id)
     update_timer()
-    return _redirect("Item deleted")
+    return _redirect(request, "Item deleted")
 
 
 @app.post("/items/{item_id}/toggle")
-def toggle_item(_: Auth, item_id: int, active: str = Form("0")):
+def toggle_item(request: Request, _: Auth, item_id: int, active: str = Form("0")):
     set_item_active(item_id, active == "1")
     update_timer(check_now=active == "1")
-    return _redirect()
+    return _redirect(request)
 
 
 @app.post("/config")
 def save_config(
+    request: Request,
     _: Auth,
     check_interval_minutes: int = Form(...),
 ):
     if check_interval_minutes < 1:
-        return _redirect("Check interval must be at least 1 minute", "err")
+        return _redirect(request, "Check interval must be at least 1 minute", "err")
     update_config("check_interval", str(check_interval_minutes * 60))
     try:
         from systemd import sync_timer
         sync_timer()
     except Exception:
         log.exception("Failed to sync systemd timer after config change")
-    return _redirect("Config saved")
+    return _redirect(request, "Config saved")

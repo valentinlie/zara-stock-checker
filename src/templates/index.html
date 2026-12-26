@@ -34,7 +34,7 @@
             {% for item in items %}
             <tr class="{{ 'row-in-stock' if item.in_stock }}">
                 <td><a href="{{ item.url }}" target="_blank" title="{{ item.url }}">{{ item.name or (item.url | truncate(50)) }}</a></td>
-                <td>{{ item.size_to_check }}{% if item.color %}<br><small class="muted">{{ item.color }}</small>{% endif %}</td>
+                <td>{{ item.size_to_check or '–' }}{% if item.color %}<br><small class="muted">{{ item.color }}</small>{% endif %}</td>
                 <td>
                     {% if item.last_status is none %}
                     <span class="badge badge-neutral">Pending</span>
@@ -86,15 +86,15 @@
             </label>
             <div class="grid">
                 <label>
-                    Size
-                    <input type="text" name="size_to_check" placeholder="M, XL, 38..." required>
+                    Size (optional)
+                    <input type="text" name="size_to_check" placeholder="M, XL, 38...">
                 </label>
                 <label>
                     Color (optional)
                     <input type="text" name="color" placeholder="Marineblau" maxlength="100">
                 </label>
             </div>
-            <p><small class="muted">Enter the color exactly as Zara names it, or leave it empty to watch all colors.</small></p>
+            <p><small class="muted">Leave the size empty for products without sizes, like bags. Enter the color exactly as Zara names it, or leave it empty to watch all colors.</small></p>
             <div class="form-actions"><button type="submit">Add</button></div>
         </form>
     </article>
@@ -110,5 +110,64 @@
             <div class="form-actions"><button type="submit" class="secondary">Save</button></div>
         </form>
     </article>
+
+    <article>
+        <header><strong>Notifications</strong></header>
+        <p id="push-status" role="status">Get a notification on this device when an item is back in stock.</p>
+        <div class="form-actions"><button id="push-enable" type="button" hidden>Enable</button></div>
+    </article>
 </section>
+
+<script>
+const pushButton = document.getElementById('push-enable');
+const pushStatus = document.getElementById('push-status');
+
+async function savePushSubscription(subscription) {
+    const res = await fetch('/push/subscribe', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify(subscription),
+    });
+    // An expired session redirects to the login page, which answers 200.
+    if (res.redirected) throw new Error('You are signed out. Reload the page and sign in.');
+    if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || `Request failed (${res.status})`);
+    pushStatus.textContent = 'Notifications are on for this device.';
+    pushButton.hidden = true;
+}
+
+function pushFailed(err) {
+    pushStatus.textContent = `Notifications are not working: ${err.message}`;
+    pushButton.hidden = false;
+}
+
+pushButton.addEventListener('click', async () => {
+    pushButton.disabled = true;
+    try {
+        if (await Notification.requestPermission() !== 'granted') {
+            throw new Error('they are blocked for this site in the browser settings.');
+        }
+        await navigator.serviceWorker.register('/sw.js');
+        const {pushManager} = await navigator.serviceWorker.ready;
+        await savePushSubscription(await pushManager.subscribe({
+            userVisibleOnly: true,
+            applicationServerKey: '{{ push_key }}',
+        }));
+    } catch (err) {
+        pushFailed(err);
+    }
+    pushButton.disabled = false;
+});
+
+(async () => {
+    if (!('serviceWorker' in navigator && 'PushManager' in window)) {
+        pushStatus.textContent = 'This browser cannot receive notifications here (it needs HTTPS and no private tab).';
+        return;
+    }
+    const registration = await navigator.serviceWorker.getRegistration();
+    const subscription = await registration?.pushManager.getSubscription();
+    // Sent on every visit, in case the server lost it or missed a renewal.
+    if (subscription) await savePushSubscription(subscription);
+    else pushButton.hidden = false;
+})().catch(pushFailed);
+</script>
 {% endblock %}

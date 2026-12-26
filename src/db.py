@@ -1,5 +1,8 @@
+import secrets
+
 import psycopg
 from psycopg.rows import dict_row
+from psycopg.types.json import Jsonb
 
 from config import DB_HOST, DB_PORT, DB_USER, DB_PASSWORD, DB_NAME
 
@@ -45,6 +48,20 @@ def init_db():
             INSERT INTO zara_config (key, value) VALUES
                 ('check_interval', '60')
             ON CONFLICT (key) DO NOTHING
+        """)
+        # Signs push messages; any 32 random bytes are a valid key. Browsers subscribe to
+        # exactly this key, so it must never change.
+        conn.execute(
+            "INSERT INTO zara_config (key, value) VALUES ('vapid_private_key', %s) "
+            "ON CONFLICT (key) DO NOTHING",
+            (secrets.token_urlsafe(32),),
+        )
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS zara_push_subscriptions (
+                endpoint TEXT PRIMARY KEY,
+                subscription JSONB NOT NULL,
+                created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+            )
         """)
         conn.execute("""
             CREATE TABLE IF NOT EXISTS zara_credentials (
@@ -123,6 +140,30 @@ def delete_credential(credential_id: str):
     with get_connection() as conn:
         conn.execute("DELETE FROM zara_credentials WHERE credential_id = %s", (credential_id,))
 
+
+# ── Push subscriptions ────────────────────────────────────────────────────────
+
+def get_push_subscriptions() -> list[dict]:
+    with get_connection() as conn:
+        rows = conn.execute("SELECT subscription FROM zara_push_subscriptions").fetchall()
+    return [row["subscription"] for row in rows]
+
+
+def add_push_subscription(subscription: dict):
+    with get_connection() as conn:
+        conn.execute(
+            """INSERT INTO zara_push_subscriptions (endpoint, subscription) VALUES (%s, %s)
+               ON CONFLICT (endpoint) DO UPDATE SET subscription = EXCLUDED.subscription""",
+            (subscription["endpoint"], Jsonb(subscription)),
+        )
+
+
+def delete_push_subscription(endpoint: str):
+    with get_connection() as conn:
+        conn.execute("DELETE FROM zara_push_subscriptions WHERE endpoint = %s", (endpoint,))
+
+
+# ── Items ─────────────────────────────────────────────────────────────────────
 
 def get_all_items():
     with get_connection() as conn:

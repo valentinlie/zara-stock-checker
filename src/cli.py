@@ -54,13 +54,13 @@ def cmd_list(_: argparse.Namespace) -> int:
         stock = "in stock" if item["in_stock"] else "-"
         active = "yes" if item["active"] else "paused"
         name = item["name"] or item["url"]
-        print(f"{item['id']:>4}  {item['size_to_check']:<6} {stock:<8} {active:<7} {name}")
+        print(f"{item['id']:>4}  {item['size_to_check'] or '-':<6} {stock:<8} {active:<7} {name}")
     return 0
 
 
 def cmd_add(args: argparse.Namespace) -> int:
     item_id = add_item(args.url, args.size, args.color)
-    print(f"Added item {item_id} (size {args.size})")
+    print(f"Added item {item_id} (size {args.size or '-'})")
     update_timer(check_now=True)
     return 0
 
@@ -185,7 +185,8 @@ def main() -> int:
 
     p_add = sub.add_parser("add", help="Add an item to monitor")
     p_add.add_argument("url", help="Zara product URL")
-    p_add.add_argument("size", help="Size to watch (e.g. M, XL, 38)")
+    p_add.add_argument("size", nargs="?", default="",
+                       help="Size to watch (e.g. M, XL, 38); omit for products without sizes")
     p_add.add_argument("--color", help="Color name as shown on the product page (default: any)")
     p_add.set_defaults(func=cmd_add)
 

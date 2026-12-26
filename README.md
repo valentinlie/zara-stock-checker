@@ -1,6 +1,6 @@
 # Zara Stock Checker
 
-Monitors Zara product pages for size availability and logs when an item comes back in stock — and again when it sells out. Notifications are not wired up yet: `notify()` in `src/checker.py` is the place for them.
+Monitors Zara product pages for size availability and sends a push notification to your phone when an item comes back in stock.
 
 - Uses Zara's JSON API directly via `httpx`
 - Checks run as a short-lived, scale-to-zero systemd timer (nothing resident between polls)
@@ -77,6 +77,7 @@ cadence, and the service:
 uv run python src/cli.py list
 uv run python src/cli.py add "<zara-url>" M
 uv run python src/cli.py add "<zara-url>" M --color Marineblau
+uv run python src/cli.py add "<zara-url>"        # no size, e.g. a bag
 uv run python src/cli.py set-interval 5   # minutes; rewrites the timer
 uv run python src/cli.py check             # run one poll now and exit
 uv run python src/cli.py status            # timer + web-UI status
@@ -90,12 +91,20 @@ including `install`/`sync`/`enable`/`disable` for the systemd units.
 ## Usage
 
 1. Open the web UI
-2. Paste a Zara product URL and enter the size to monitor (e.g. `M`, `XL`, `38`), plus optionally the color exactly as Zara names it (empty = any color)
+2. Paste a Zara product URL and enter the size to monitor (e.g. `M`, `XL`, `38`; empty for products without sizes, like bags), plus optionally the color exactly as Zara names it (empty = any color)
 3. The `zara-check.timer` polls each active item on its interval and updates stock status. Adding or enabling an item checks right away; with no active items the timer is stopped
 4. Configure the check interval in the settings section (this rewrites the timer)
-5. When a size comes back in stock, one message is logged (`cli.py logs`); a second one follows when it sells out again, including how long it was available
+5. When a size comes back in stock, you get a push notification. That, and when it sells out again, is also logged (`cli.py logs`)
 
 Messages are edge-triggered: one per stock transition, not one per check. A failed check leaves the stock state alone.
+
+## Notifications
+
+Open the dashboard in Firefox on your phone and tap **Enable** under *Notifications*. A test notification arrives right away; tapping a stock notification opens the product page. It uses standard Web Push, needs HTTPS and does not work in private tabs. Only tested with Firefox.
+
+To turn it off, block notifications for the site in Firefox; the server drops the subscription the next time it tries to send.
+
+The signing key is created on first start and stored in `zara_config`. If you lose it, tap **Enable** again after clearing the site data in Firefox.
 
 ## Tests
 

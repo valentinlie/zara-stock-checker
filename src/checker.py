@@ -5,6 +5,7 @@ from datetime import datetime, timedelta, timezone
 
 import httpx
 
+import push
 from db import get_active_items, set_item_error, update_item_status
 
 log = logging.getLogger(__name__)
@@ -44,7 +45,8 @@ async def check_item(client: httpx.AsyncClient, item: dict) -> None:
     sizes = [
         (c.get("name") or "", s["availability"])
         for c in colors for s in c["sizes"]
-        if s["name"].strip().upper() == target_size
+        # Zara lists products without sizes under one localized name, e.g. "EINHEITSGRÖSSE".
+        if (s["name"].strip().upper() == target_size if target_size else len(c["sizes"]) == 1)
     ]
     available = [(c, a) for c, a in sizes if a in ("in_stock", "low_on_stock")]
 
@@ -56,15 +58,16 @@ async def check_item(client: httpx.AsyncClient, item: dict) -> None:
         status = "size_not_found"
 
     name = product.get("name") or ""
+    size_label = f", Größe {target_size}" if target_size else ""
     if available and not item["in_stock"]:
         in_colors = ", ".join(dict.fromkeys(c for c, _ in available))
-        notify(f"{name} ({in_colors}), Größe {target_size} verfügbar: {item['url']}")
+        notify(f"{name} ({in_colors}){size_label} verfügbar", item["url"], push_it=True)
     elif item["in_stock"] and not available:
         since = item["in_stock_since"]
         duration = format_duration(since and datetime.now(timezone.utc) - since)
         label = f"{name} ({item['color']})" if item["color"] else name
-        notify(f"{label}, Größe {target_size} wieder ausverkauft, "
-               f"war {duration} verfügbar: {item['url']}")
+        notify(f"{label}{size_label} wieder ausverkauft, "
+               f"war {duration} verfügbar", item["url"])
 
     # Saved last: if notify() raises, the next pass sees the same change and retries.
     update_item_status(item["id"], name, bool(available), status)
@@ -81,9 +84,10 @@ def format_duration(duration: timedelta | None) -> str:
     return f"{minutes} Min"
 
 
-def notify(message: str) -> None:
-    # shortcut: only logs, replace once a notification channel is chosen; raise on failure.
-    log.info(message)
+def notify(message: str, url: str, push_it: bool = False) -> None:
+    if push_it:
+        push.send_all(message, url)
+    log.info("%s: %s", message, url)
 
 
 async def run_once() -> None:
