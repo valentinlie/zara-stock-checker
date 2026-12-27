@@ -32,7 +32,7 @@ def product(**availability_by_color):
 
 
 class CheckerTest(unittest.TestCase):
-    def poll(self, items, respond, notify_error=None):
+    def poll(self, items, respond, notify_error=None, store=None):
         """Run one pass; returns the messages that were sent."""
         by_id = {i["id"]: i for i in items}
 
@@ -46,6 +46,9 @@ class CheckerTest(unittest.TestCase):
         with (patch.object(checker, "get_active_items", lambda: items),
               patch.object(checker, "update_item_status", save),
               patch.object(checker, "set_item_error", save_error),
+              patch.object(checker, "get_store", lambda: store),
+              patch.object(checker, "update_store_status",
+                           lambda _, allowed: store.update(pickup_allowed=allowed)),
               patch.object(checker, "notify", side_effect=notify_error) as notify,
               patch.object(checker.httpx, "AsyncClient", lambda **_: client),
               patch.object(checker.asyncio, "sleep", AsyncMock())):
@@ -102,6 +105,37 @@ class CheckerTest(unittest.TestCase):
         self.poll([item], lambda _: product(Rot="in_stock"), notify_error=OSError("down"))
         self.assertFalse(item["in_stock"])
         self.assertEqual(len(self.poll([item], lambda _: product(Rot="in_stock"))), 1)
+
+
+    def test_store_delivery(self):
+        store = {"id": 3547, "name": "MÜNSTER ARKADEN", "latitude": 51.9, "longitude": 7.6, "pickup_allowed": None,
+                 "url": "https://www.zara.com/de/de/stores-locator/zara-münster-arkaden-s3547"}
+
+        def poll(*stores, status=200, items=None, **kwargs):
+            def respond(request):
+                if request.url.path != "/de/de/stores-locator/search":
+                    return httpx.Response(410)  # a dead item must not stop the store check
+                return httpx.Response(status, json=[{"id": i, "isPickupAllowed": a} for i, a in stores])
+            return self.poll([make_item()] if items is None else items, respond, store=store, **kwargs)
+
+        self.assertEqual(poll((3547, False), (1, True)), [])
+        self.assertIs(store["pickup_allowed"], False)
+        self.assertEqual(poll((3547, True), items=[]), [])  # no active items: not checked
+        self.assertEqual(poll((3547, True), status=503), [])
+        self.assertEqual(poll((1, True)), [])
+        self.assertIs(store["pickup_allowed"], False)
+        poll((3547, True), notify_error=OSError("down"))
+        self.assertIs(store["pickup_allowed"], False)
+        self.assertEqual(poll((3547, True)), ["Lieferung an MÜNSTER ARKADEN wieder möglich"])
+        self.assertEqual(poll((3547, True)), [])
+        self.assertEqual(poll((3547, False)), ["Lieferung an MÜNSTER ARKADEN nicht mehr möglich"])
+
+    def test_store_link_must_be_on_zara(self):
+        for url in ("https://evil.example/de/de/stores-locator/zara-x-s1", "http://localhost/#-s1",
+                    "https://www.zara.com/de/de/x-p1.html"):
+            with patch.object(checker.httpx, "get") as get, self.assertRaises(ValueError):
+                checker.find_store(url)
+            get.assert_not_called()
 
 
 class PushTest(unittest.TestCase):

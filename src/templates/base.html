@@ -36,8 +36,23 @@
         .narrow { max-width: 30rem; margin: 3rem auto; }
         .muted { color: var(--pico-muted-color); }
         /* dashboard */
-        .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(18rem, 100%), 1fr)); gap: 1rem; align-items: start; }
-        .cards article { margin: 0; }
+        .form-actions button { padding: 0.5rem 1rem; }
+        .settings { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(16rem, 100%), 1fr)); gap: 1.5rem 2rem; }
+        @media (min-width: 768px) {
+            .add-item { display: grid; grid-template-columns: 3fr 1fr 1fr auto; gap: 1rem; align-items: end; }
+            .add-item label { margin-bottom: 0; }
+        }
+        @media (max-width: 767px) {
+            .items thead { display: none; }
+            .items tr { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem 0.75rem; padding: 0.75rem 0.5rem;
+                background: var(--pico-background-color); border-bottom: 1px solid var(--pico-muted-border-color); }
+            .items td { padding: 0; border: 0; }
+            .items td:first-child { flex-basis: 100%; }
+            .items .size::before { content: "Size "; }
+            .items .size br { display: none; }
+            .items .size small { margin-left: 0.3rem; }
+            .items .actions { margin-left: auto; }
+        }
         .row-in-stock { --pico-background-color: #f0f9f0; }
     </style>
 </head>

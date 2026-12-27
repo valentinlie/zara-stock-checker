@@ -22,6 +22,7 @@ class FlashTest(unittest.TestCase):
         client = TestClient(main.app, base_url="https://testserver")
         with (patch.object(main, "get_all_items", lambda: []),
               patch.object(main, "get_config", lambda: {"check_interval": "600"}),
+              patch.object(main.db, "get_store", lambda: None),
               patch.object(main.push, "public_key", lambda: "")):
             page = client.post("/items", data={"url": "https://example.com"})
             self.assertEqual(str(page.url), "https://testserver/")

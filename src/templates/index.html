@@ -15,18 +15,32 @@
         <span class="badge {{ 'badge-failed' if overdue else 'badge-success' }}">{{ 'Overdue' if overdue else 'Running' }}</span>
         Last successful check: {{ last_ok.strftime('%d %b %H:%M') }}
         {% endif %}
-        &middot; interval: {{ config.get('check_interval', '60') }}s
+        &middot; every {{ config.get('check_interval', '60') | int // 60 }} min
     </p>
+    {% if store %}
+    <p>
+        Delivery to <a href="{{ store.url }}" target="_blank">{{ store.name }}</a>:
+        {% if store.pickup_allowed is none %}
+        <span class="badge badge-neutral">Pending</span>
+        {% elif store.pickup_allowed %}
+        <span class="badge badge-success">Available</span>
+        {% else %}
+        <span class="badge badge-failed">Unavailable</span>
+        {% endif %}
+        {# The store is checked after the items, so an older time means its last check failed. #}
+        {% if store.last_checked_at and (not last_ok or store.last_checked_at < last_ok) %}
+        <small class="muted">as of {{ store.last_checked_at.strftime('%d %b %H:%M') }}</small>
+        {% endif %}
+    </p>
+    {% endif %}
 
     {% if items %}
-    <div class="overflow-auto">
-    <table>
+    <table class="items">
         <thead>
             <tr>
                 <th>Product</th>
                 <th>Size</th>
                 <th>Stock</th>
-                <th>Last successful check</th>
                 <th></th>
             </tr>
         </thead>
@@ -34,7 +48,7 @@
             {% for item in items %}
             <tr class="{{ 'row-in-stock' if item.in_stock }}">
                 <td><a href="{{ item.url }}" target="_blank" title="{{ item.url }}">{{ item.name or (item.url | truncate(50)) }}</a></td>
-                <td>{{ item.size_to_check or '–' }}{% if item.color %}<br><small class="muted">{{ item.color }}</small>{% endif %}</td>
+                <td class="size">{{ item.size_to_check or '–' }}{% if item.color %}<br><small class="muted">{{ item.color }}</small>{% endif %}</td>
                 <td>
                     {% if item.last_status is none %}
                     <span class="badge badge-neutral">Pending</span>
@@ -50,13 +64,13 @@
                     <span class="badge badge-info">Back soon</span>
                     {% elif item.last_status.startswith('error') %}
                     <span class="badge badge-warning">Error</span>
+                    <br><small class="muted">Last successful check: {{ item.last_checked_at.strftime('%d %b %H:%M') if item.last_checked_at else 'Never' }}</small>
                     {% else %}
                     <span class="badge badge-neutral">{{ item.last_status | replace('_', ' ') }}</span>
                     {% endif %}
                     {% if not item.active %}<span class="badge badge-neutral">Disabled</span>{% endif %}
                     {% if not item.in_stock and item.last_in_stock_at %}<br><small class="muted">Last in stock: {{ item.last_in_stock_at.strftime('%d %b %H:%M') }}</small>{% endif %}
                 </td>
-                <td class="muted">{{ item.last_checked_at.strftime('%d %b %H:%M') if item.last_checked_at else 'Never' }}</td>
                 <td class="actions">
                     <form method="post" action="/items/{{ item.id }}/toggle">
                         <input type="hidden" name="active" value="{{ '0' if item.active else '1' }}">
@@ -70,57 +84,78 @@
             {% endfor %}
         </tbody>
     </table>
-    </div>
     {% else %}
     <p class="muted">No items yet. Add one below.</p>
     {% endif %}
 </section>
 
-<section class="cards">
-    <article>
-        <header><strong>Add item</strong></header>
-        <form method="post" action="/items">
+<section>
+    <h3>Add item</h3>
+    <form method="post" action="/items">
+        <div class="add-item">
             <label>
                 Zara URL
                 <input type="url" name="url" placeholder="https://www.zara.com/de/de/..." required>
             </label>
-            <div class="grid">
-                <label>
-                    Size (optional)
-                    <input type="text" name="size_to_check" placeholder="M, XL, 38...">
-                </label>
-                <label>
-                    Color (optional)
-                    <input type="text" name="color" placeholder="Marineblau" maxlength="100">
-                </label>
-            </div>
-            <p><small class="muted">Leave the size empty for products without sizes, like bags. Enter the color exactly as Zara names it, or leave it empty to watch all colors.</small></p>
-            <div class="form-actions"><button type="submit">Add</button></div>
-        </form>
-    </article>
-
-    <article>
-        <header><strong>Configuration</strong></header>
-        <form method="post" action="/config">
             <label>
-                Check interval (minutes)
-                <input type="number" name="check_interval_minutes" min="1" max="1440" value="{{ config.get('check_interval', '60') | int // 60 }}" required>
+                Size (optional)
+                <input type="text" name="size_to_check" placeholder="M, XL, 38...">
             </label>
-            <p><small class="muted">Changes take effect on the next checker cycle.</small></p>
-            <div class="form-actions"><button type="submit" class="secondary">Save</button></div>
-        </form>
-    </article>
+            <label>
+                Color (optional)
+                <input type="text" name="color" placeholder="Marineblau" maxlength="100">
+            </label>
+            <button type="submit">Add</button>
+        </div>
+        <small class="muted">Leave the size empty for products without sizes, like bags. Enter the color exactly as Zara names it, or leave it empty to watch all colors.</small>
+    </form>
+</section>
 
-    <article>
-        <header><strong>Notifications</strong></header>
-        <p id="push-status" role="status">Get a notification on this device when an item is back in stock.</p>
-        <div class="form-actions"><button id="push-enable" type="button" hidden>Enable</button></div>
-    </article>
+<section>
+    <details id="settings">
+        <summary>Settings</summary>
+        <div class="settings">
+            <div>
+                <h4>Check interval</h4>
+                <form method="post" action="/config">
+                    <label>
+                        Minutes between checks
+                        <input type="number" name="check_interval_minutes" min="1" max="1440" value="{{ config.get('check_interval', '60') | int // 60 }}" required>
+                    </label>
+                    <div class="form-actions"><button type="submit" class="secondary">Save</button></div>
+                </form>
+            </div>
+            <div>
+                <h4>Notifications</h4>
+                <p id="push-status" role="status">Get a notification on this device when an item is back in stock.</p>
+                <div class="form-actions"><button id="push-enable" type="button" hidden>Enable</button></div>
+            </div>
+            <div>
+                <h4>Store delivery</h4>
+                <p><small class="muted">Get a notification when delivery to a store becomes possible again. Only checked while at least one item is active.</small></p>
+                {% if store %}
+                <form method="post" action="/store/delete">
+                    <p>{{ store.name }}</p>
+                    <div class="form-actions"><button type="submit" class="outline secondary">Remove</button></div>
+                </form>
+                {% else %}
+                <form method="post" action="/store">
+                    <label>
+                        Store link
+                        <input type="url" name="url" placeholder="https://www.zara.com/de/de/stores-locator/zara-...-s1234" required>
+                    </label>
+                    <div class="form-actions"><button type="submit">Watch</button></div>
+                </form>
+                {% endif %}
+            </div>
+        </div>
+    </details>
 </section>
 
 <script>
 const pushButton = document.getElementById('push-enable');
 const pushStatus = document.getElementById('push-status');
+const settings = document.getElementById('settings');
 
 async function savePushSubscription(subscription) {
     const res = await fetch('/push/subscribe', {
@@ -138,6 +173,7 @@ async function savePushSubscription(subscription) {
 function pushFailed(err) {
     pushStatus.textContent = `Notifications are not working: ${err.message}`;
     pushButton.hidden = false;
+    settings.open = true;
 }
 
 pushButton.addEventListener('click', async () => {
@@ -161,13 +197,17 @@ pushButton.addEventListener('click', async () => {
 (async () => {
     if (!('serviceWorker' in navigator && 'PushManager' in window)) {
         pushStatus.textContent = 'This browser cannot receive notifications here (it needs HTTPS and no private tab).';
+        settings.open = true;
         return;
     }
     const registration = await navigator.serviceWorker.getRegistration();
     const subscription = await registration?.pushManager.getSubscription();
     // Sent on every visit, in case the server lost it or missed a renewal.
     if (subscription) await savePushSubscription(subscription);
-    else pushButton.hidden = false;
+    else {
+        pushButton.hidden = false;
+        settings.open = true;
+    }
 })().catch(pushFailed);
 </script>
 {% endblock %}

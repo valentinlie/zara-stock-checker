@@ -64,6 +64,17 @@ def init_db():
             )
         """)
         conn.execute("""
+            CREATE TABLE IF NOT EXISTS zara_store (
+                id INTEGER PRIMARY KEY,
+                name VARCHAR(500) NOT NULL,
+                url TEXT NOT NULL,
+                latitude DOUBLE PRECISION NOT NULL,
+                longitude DOUBLE PRECISION NOT NULL,
+                pickup_allowed BOOLEAN,
+                last_checked_at TIMESTAMPTZ
+            )
+        """)
+        conn.execute("""
             CREATE TABLE IF NOT EXISTS zara_credentials (
                 credential_id TEXT PRIMARY KEY,
                 public_key BYTEA NOT NULL,
@@ -219,6 +230,42 @@ def set_item_error(item_id: int, error: str):
     with get_connection() as conn:
         conn.execute("UPDATE zara_items SET last_status = %s WHERE id = %s", (error, item_id))
 
+
+# ── Store ─────────────────────────────────────────────────────────────────────
+
+def get_store() -> dict | None:
+    with get_connection() as conn:
+        return conn.execute("SELECT * FROM zara_store").fetchone()
+
+
+def set_store(store: dict):
+    """Watch this store instead of any other. Saving the same one again keeps its status."""
+    with get_connection() as conn:
+        conn.execute("DELETE FROM zara_store WHERE id <> %s", (store["id"],))
+        conn.execute(
+            """INSERT INTO zara_store (id, name, url, latitude, longitude)
+               VALUES (%(id)s, %(name)s, %(url)s, %(latitude)s, %(longitude)s)
+               ON CONFLICT (id) DO UPDATE
+               SET name = EXCLUDED.name, url = EXCLUDED.url,
+                   latitude = EXCLUDED.latitude, longitude = EXCLUDED.longitude""",
+            store,
+        )
+
+
+def delete_store():
+    with get_connection() as conn:
+        conn.execute("DELETE FROM zara_store")
+
+
+def update_store_status(store_id: int, pickup_allowed: bool):
+    with get_connection() as conn:
+        conn.execute(
+            "UPDATE zara_store SET pickup_allowed = %s, last_checked_at = NOW() WHERE id = %s",
+            (pickup_allowed, store_id),
+        )
+
+
+# ── Config ────────────────────────────────────────────────────────────────────
 
 def get_config() -> dict[str, str]:
     with get_connection() as conn:

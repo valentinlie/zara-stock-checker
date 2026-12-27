@@ -6,7 +6,7 @@ from datetime import datetime, timedelta, timezone
 import httpx
 
 import push
-from db import get_active_items, set_item_error, update_item_status
+from db import get_active_items, get_store, set_item_error, update_item_status, update_store_status
 
 log = logging.getLogger(__name__)
 
@@ -73,6 +73,45 @@ async def check_item(client: httpx.AsyncClient, item: dict) -> None:
     update_item_status(item["id"], name, bool(available), status)
 
 
+def find_store(url: str) -> dict:
+    """Look up a store by its page on zara.com. Raises if there is no such store."""
+    url = normalize_zara_url(url.split("?")[0])
+    if not re.fullmatch(r"https://www\.zara\.com/[a-z]{2}/[a-z]{2}/stores-locator/[^/#]+-s\d+", url):
+        raise ValueError("not a Zara store link")
+    resp = httpx.get(url + "?ajax=true", headers=HEADERS, follow_redirects=True, timeout=30)
+    resp.raise_for_status()
+    details = resp.json()["physicalStoreExtendedDetails"]
+    return {
+        "id": int(details["id"]),
+        # Some stores have no name of their own, only a city.
+        "name": " ".join(filter(None, (details["city"], details["name"]))),
+        "url": url,
+        "latitude": details["coordinates"]["latitude"],
+        "longitude": details["coordinates"]["longitude"],
+    }
+
+
+async def check_store(client: httpx.AsyncClient, store: dict) -> None:
+    """Check if the store accepts deliveries and report a change. Raises if the check fails."""
+    # The store's own page lacks isPickupAllowed; only the search by location has it.
+    resp = await client.get(
+        store["url"].split("/stores-locator/")[0] + "/stores-locator/search",
+        params={"lat": store["latitude"], "lng": store["longitude"], "ajax": "true"},
+        headers=HEADERS, follow_redirects=True)
+    resp.raise_for_status()
+    allowed = next((s["isPickupAllowed"] for s in resp.json() if s["id"] == store["id"]), None)
+    if allowed is None:
+        raise ValueError("store is missing from the search results")
+
+    if allowed and store["pickup_allowed"] is False:
+        notify(f"Lieferung an {store['name']} wieder möglich", store["url"], push_it=True)
+    elif not allowed and store["pickup_allowed"]:
+        notify(f"Lieferung an {store['name']} nicht mehr möglich", store["url"])
+
+    # Saved last, so a failed notification is retried, as in check_item.
+    update_store_status(store["id"], allowed)
+
+
 def format_duration(duration: timedelta | None) -> str:
     if duration is None:
         return "unbekannt"
@@ -111,5 +150,11 @@ async def run_once() -> None:
                           if isinstance(e, httpx.HTTPStatusError) else type(e).__name__)
                 set_item_error(item["id"], f"error: {reason}")
             await asyncio.sleep(2)
+
+        try:
+            if store := get_store():
+                await check_store(client, store)
+        except Exception as e:
+            log.warning("Store check failed: %s", e)
 
     log.info("Checked %d item(s)", len(items))

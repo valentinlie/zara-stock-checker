@@ -30,6 +30,7 @@ from auth import (
     verify_authentication,
     verify_registration,
 )
+from checker import find_store
 from config import AUTH_ENABLED, ORIGIN, SESSION_MAX_AGE, SESSION_SECRET
 from db import init_db, get_all_items, add_item, delete_item, set_item_active, get_config, update_config
 from systemd import update_timer
@@ -220,6 +221,7 @@ def index(request: Request, _: Auth):
         "request": request,
         "items": items,
         "config": config,
+        "store": db.get_store(),
         "has_active": bool(active),
         "last_ok": last_ok,
         "overdue": last_ok is None or datetime.now(timezone.utc) - last_ok > max_age,
@@ -286,6 +288,24 @@ def toggle_item(request: Request, _: Auth, item_id: int, active: str = Form("0")
     set_item_active(item_id, active == "1")
     update_timer(check_now=active == "1")
     return _redirect(request)
+
+
+@app.post("/store")
+def save_store(request: Request, _: Auth, url: str = Form(...)):
+    try:
+        store = find_store(url.strip())
+    except Exception as exc:
+        log.warning("Store lookup failed for %s: %s", url, exc)
+        return _redirect(request, "Store not found. Paste the link of a store page on zara.com.", "err")
+    db.set_store(store)
+    update_timer(check_now=True)
+    return _redirect(request, f"Watching {store['name']}")
+
+
+@app.post("/store/delete")
+def remove_store(request: Request, _: Auth):
+    db.delete_store()
+    return _redirect(request, "Store removed")
 
 
 @app.post("/config")

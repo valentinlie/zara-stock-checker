@@ -96,7 +96,11 @@ including `install`/`sync`/`enable`/`disable` for the systemd units.
 4. Configure the check interval in the settings section (this rewrites the timer)
 5. When a size comes back in stock, you get a push notification. That, and when it sells out again, is also logged (`cli.py logs`)
 
-Messages are edge-triggered: one per stock transition, not one per check. A failed check leaves the stock state alone.
+### Store delivery
+
+To hear when Zara delivers to a store again, paste the store's page link (from Zara's store finder, ending in `-s1234`) under *Store delivery*. One store can be watched. It is checked along with the items, so only while at least one item is active. The status applies to the store as a whole, not to a specific item.
+
+Messages are edge-triggered: one per change, not one per check. A failed check leaves the last known state alone.
 
 ## Notifications
 
