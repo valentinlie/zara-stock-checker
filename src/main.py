@@ -216,15 +216,17 @@ def index(request: Request, _: Auth):
     active = [i for i in items if i["active"]]
     last_ok = max((i["last_checked_at"] for i in active if i["last_checked_at"]), default=None)
     # Two missed intervals, plus slack for boot delay and a slow pass.
-    max_age = timedelta(seconds=2 * int(config["check_interval"]) + 120)
+    stale_before = datetime.now(timezone.utc) - timedelta(seconds=2 * int(config["check_interval"]) + 120)
     return templates.TemplateResponse("index.html", {
         "request": request,
         "items": items,
         "config": config,
         "store": db.get_store(),
+        "price_watch": db.get_price_watch(),
+        "stale_before": stale_before,
         "has_active": bool(active),
         "last_ok": last_ok,
-        "overdue": last_ok is None or datetime.now(timezone.utc) - last_ok > max_age,
+        "overdue": last_ok is None or last_ok < stale_before,
         "msg": msg,
         "msg_type": msg_type,
         "auth_enabled": AUTH_ENABLED,
@@ -306,6 +308,23 @@ def save_store(request: Request, _: Auth, url: str = Form(...)):
 def remove_store(request: Request, _: Auth):
     db.delete_store()
     return _redirect(request, "Store removed")
+
+
+@app.post("/price-watch")
+def save_price_watch(request: Request, _: Auth, url: str = Form(...)):
+    url = url.strip().split("?")[0]
+    if not url.startswith("https://www.zara.com/"):
+        return _redirect(request, "Paste the link of a product page on www.zara.com", "err")
+    db.set_price_watch(url)
+    update_timer(check_now=True)
+    return _redirect(request, "Watching the price")
+
+
+@app.post("/price-watch/delete")
+def remove_price_watch(request: Request, _: Auth):
+    db.delete_price_watch()
+    update_timer()
+    return _redirect(request, "Price watch removed")
 
 
 @app.post("/config")

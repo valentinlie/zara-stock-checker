@@ -92,13 +92,17 @@ including `install`/`sync`/`enable`/`disable` for the systemd units.
 
 1. Open the web UI
 2. Paste a Zara product URL and enter the size to monitor (e.g. `M`, `XL`, `38`; empty for products without sizes, like bags), plus optionally the color exactly as Zara names it (empty = any color)
-3. The `zara-check.timer` polls each active item on its interval and updates stock status. Adding or enabling an item checks right away; with no active items the timer is stopped
+3. The `zara-check.timer` polls each active item on its interval and updates stock status. Adding or enabling an item checks right away; with no active items and no watched sale price the timer is stopped
 4. Configure the check interval in the settings section (this rewrites the timer)
 5. When a size comes back in stock, you get a push notification. That, and when it sells out again, is also logged (`cli.py logs`)
 
 ### Store delivery
 
 To hear when Zara delivers to a store again, paste the store's page link (from Zara's store finder, ending in `-s1234`) under *Store delivery*. One store can be watched. It is checked along with the items, so only while at least one item is active. The status applies to the store as a whole, not to a specific item.
+
+### Sale waves
+
+To hear when Zara starts the next round of reductions, paste the link of one sale article under *Sale waves*. You get a push notification each time its price drops; the first check only records the current price. If the article has several colors, the cheapest counts. This also runs with no active items. If the article sells out and its page disappears, the dashboard shows the price as *Overdue*: pick another article then.
 
 Messages are edge-triggered: one per change, not one per check. A failed check leaves the last known state alone.
 

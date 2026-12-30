@@ -1,6 +1,7 @@
 import sys
 import types
 import unittest
+from datetime import datetime, timezone
 from pathlib import Path
 from unittest.mock import patch
 
@@ -23,10 +24,15 @@ class FlashTest(unittest.TestCase):
         with (patch.object(main, "get_all_items", lambda: []),
               patch.object(main, "get_config", lambda: {"check_interval": "600"}),
               patch.object(main.db, "get_store", lambda: None),
+              patch.object(main.db, "get_price_watch", lambda: {
+                  "url": "https://www.zara.com/x", "name": "Blazer", "price": 3847,
+                  "reduced_at": None, "last_checked_at": datetime(2026, 1, 1, tzinfo=timezone.utc)}),
               patch.object(main.push, "public_key", lambda: "")):
             page = client.post("/items", data={"url": "https://example.com"})
             self.assertEqual(str(page.url), "https://testserver/")
             self.assertIn('class="alert-error">Only Zara URLs are supported', page.text)
+            self.assertIn("38.47 €", page.text)
+            self.assertIn("Overdue", page.text)
             self.assertNotIn("Only Zara URLs", client.get("/").text)
 
 

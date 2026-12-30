@@ -6,7 +6,15 @@ from datetime import datetime, timedelta, timezone
 import httpx
 
 import push
-from db import get_active_items, get_store, set_item_error, update_item_status, update_store_status
+from db import (
+    get_active_items,
+    get_price_watch,
+    get_store,
+    set_item_error,
+    update_item_status,
+    update_price,
+    update_store_status,
+)
 
 log = logging.getLogger(__name__)
 
@@ -27,14 +35,19 @@ def normalize_zara_url(url: str) -> str:
     return domain + path.lower()
 
 
-async def check_item(client: httpx.AsyncClient, item: dict) -> None:
-    """Check one item and report a stock change. Raises if the check fails."""
-    url = normalize_zara_url(item["url"].split("?")[0])
+async def fetch_product(client: httpx.AsyncClient, url: str) -> dict:
+    url = normalize_zara_url(url.split("?")[0])
     resp = await client.get(url + "?ajax=true", headers=HEADERS, follow_redirects=True)
     resp.raise_for_status()
     product = resp.json().get("product")
     if not product:
         raise ValueError("no product data")
+    return product
+
+
+async def check_item(client: httpx.AsyncClient, item: dict) -> None:
+    """Check one item and report a stock change. Raises if the check fails."""
+    product = await fetch_product(client, item["url"])
 
     target_size = item["size_to_check"].strip().upper()
     target_color = (item["color"] or "").strip().upper()
@@ -112,6 +125,30 @@ async def check_store(client: httpx.AsyncClient, store: dict) -> None:
     update_store_status(store["id"], allowed)
 
 
+async def check_price(client: httpx.AsyncClient, watch: dict) -> None:
+    """Check the watched article's price and report a drop. Raises if the check fails."""
+    product = await fetch_product(client, watch["url"])
+    # Colors can be reduced separately; the cheapest one counts.
+    color = min((c for c in product["detail"]["colors"] if c.get("price")),
+                key=lambda c: c["price"], default=None)
+    if not color:
+        raise ValueError("no price")
+
+    name, price = product.get("name") or "", color["price"]
+    if watch["price"] and price < watch["price"]:
+        percent = color.get("displayDiscountPercentage")
+        notify(f"Neue Sale-Welle: {name} von {format_price(watch['price'])} auf {format_price(price)}"
+               + (f" (-{percent} %)" if percent else ""), watch["url"], push_it=True)
+
+    # Saved last, so a failed notification is retried, as in check_item.
+    update_price(watch["url"], name, price)
+
+
+def format_price(cents: int) -> str:
+    # shortcut: assumes euros, read pricing.price.currency when watching a non-euro country.
+    return f"{cents / 100:.2f} €".replace(".", ",")
+
+
 def format_duration(duration: timedelta | None) -> str:
     if duration is None:
         return "unbekannt"
@@ -130,14 +167,15 @@ def notify(message: str, url: str, push_it: bool = False) -> None:
 
 
 async def run_once() -> None:
-    """Run a single polling pass over all active items, then return.
+    """Run a single polling pass over all active items and the watched price, then return.
 
     Cadence is owned by the systemd timer (``zara-check.timer``), so this does
     exactly one pass and exits — nothing stays resident between checks.
     """
     items = get_active_items()
-    if not items:
-        log.info("No active items to check")
+    price_watch = get_price_watch()
+    if not items and not price_watch:
+        log.info("Nothing to check")
         return
 
     async with httpx.AsyncClient(timeout=30) as client:
@@ -152,9 +190,15 @@ async def run_once() -> None:
             await asyncio.sleep(2)
 
         try:
-            if store := get_store():
+            if items and (store := get_store()):
                 await check_store(client, store)
         except Exception as e:
             log.warning("Store check failed: %s", e)
+
+        try:
+            if price_watch:
+                await check_price(client, price_watch)
+        except Exception as e:
+            log.warning("Price check failed (%s): %s", price_watch["url"], e)
 
     log.info("Checked %d item(s)", len(items))

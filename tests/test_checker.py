@@ -32,7 +32,7 @@ def product(**availability_by_color):
 
 
 class CheckerTest(unittest.TestCase):
-    def poll(self, items, respond, notify_error=None, store=None):
+    def poll(self, items, respond, notify_error=None, store=None, price_watch=None):
         """Run one pass; returns the messages that were sent."""
         by_id = {i["id"]: i for i in items}
 
@@ -49,6 +49,9 @@ class CheckerTest(unittest.TestCase):
               patch.object(checker, "get_store", lambda: store),
               patch.object(checker, "update_store_status",
                            lambda _, allowed: store.update(pickup_allowed=allowed)),
+              patch.object(checker, "get_price_watch", lambda: price_watch),
+              patch.object(checker, "update_price",
+                           lambda _, name, price: price_watch.update(name=name, price=price)),
               patch.object(checker, "notify", side_effect=notify_error) as notify,
               patch.object(checker.httpx, "AsyncClient", lambda **_: client),
               patch.object(checker.asyncio, "sleep", AsyncMock())):
@@ -129,6 +132,24 @@ class CheckerTest(unittest.TestCase):
         self.assertEqual(poll((3547, True)), ["Lieferung an MÜNSTER ARKADEN wieder möglich"])
         self.assertEqual(poll((3547, True)), [])
         self.assertEqual(poll((3547, False)), ["Lieferung an MÜNSTER ARKADEN nicht mehr möglich"])
+
+    def test_sale_wave(self):
+        watch = {"url": "https://www.zara.com/de/de/blazer-p1.html", "name": None, "price": None}
+
+        def poll(*prices, status=200, **kwargs):
+            colors = [{"price": p, "displayDiscountPercentage": 50} for p in prices]
+            return self.poll([], lambda _: httpx.Response(status, json={
+                "product": {"name": "Blazer", "detail": {"colors": colors}}}), price_watch=watch, **kwargs)
+
+        self.assertEqual(poll(3847), [])  # the first check only records the price
+        self.assertEqual(poll(3847), [])
+        self.assertEqual(poll(3498, status=503), [])
+        self.assertEqual(poll(), [])
+        poll(3498, notify_error=OSError("down"))
+        self.assertEqual(watch["price"], 3847)
+        self.assertEqual(poll(3847, 3498), ["Neue Sale-Welle: Blazer von 38,47 € auf 34,98 € (-50 %)"])
+        self.assertEqual(poll(6995), [])  # the sale is over
+        self.assertEqual(len(poll(4197)), 1)
 
     def test_store_link_must_be_on_zara(self):
         for url in ("https://evil.example/de/de/stores-locator/zara-x-s1", "http://localhost/#-s1",

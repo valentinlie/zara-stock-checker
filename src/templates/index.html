@@ -34,6 +34,22 @@
     </p>
     {% endif %}
 
+    {% if price_watch %}
+    <p>
+        Sale price of <a href="{{ price_watch.url }}" target="_blank">{{ price_watch.name or (price_watch.url | truncate(50)) }}</a>:
+        {% if price_watch.price is none %}
+        <span class="badge badge-neutral">Pending</span>
+        {% else %}
+        <strong>{{ '%.2f' | format(price_watch.price / 100) }} €</strong>
+        {% if price_watch.last_checked_at < stale_before %}<span class="badge badge-failed">Overdue</span>{% endif %}
+        <small class="muted">
+            {% if price_watch.reduced_at %}last reduced {{ price_watch.reduced_at.strftime('%d %b %H:%M') }} &middot;{% endif %}
+            checked {{ price_watch.last_checked_at.strftime('%d %b %H:%M') }}
+        </small>
+        {% endif %}
+    </p>
+    {% endif %}
+
     {% if items %}
     <table class="items">
         <thead>
@@ -127,7 +143,7 @@
             </div>
             <div>
                 <h4>Notifications</h4>
-                <p id="push-status" role="status">Get a notification on this device when an item is back in stock.</p>
+                <p id="push-status" role="status">Get a notification on this device when an item is back in stock or the sale price drops.</p>
                 <div class="form-actions"><button id="push-enable" type="button" hidden>Enable</button></div>
             </div>
             <div>
@@ -143,6 +159,24 @@
                     <label>
                         Store link
                         <input type="url" name="url" placeholder="https://www.zara.com/de/de/stores-locator/zara-...-s1234" required>
+                    </label>
+                    <div class="form-actions"><button type="submit">Watch</button></div>
+                </form>
+                {% endif %}
+            </div>
+            <div>
+                <h4>Sale waves</h4>
+                <p><small class="muted">Get a notification each time the price of one sale article drops. Also checked without active items.</small></p>
+                {% if price_watch %}
+                <form method="post" action="/price-watch/delete">
+                    <p>{{ price_watch.name or price_watch.url }}</p>
+                    <div class="form-actions"><button type="submit" class="outline secondary">Remove</button></div>
+                </form>
+                {% else %}
+                <form method="post" action="/price-watch">
+                    <label>
+                        Article link
+                        <input type="url" name="url" placeholder="https://www.zara.com/de/de/...-p01234567.html" required>
                     </label>
                     <div class="form-actions"><button type="submit">Watch</button></div>
                 </form>

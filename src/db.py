@@ -75,6 +75,15 @@ def init_db():
             )
         """)
         conn.execute("""
+            CREATE TABLE IF NOT EXISTS zara_price_watch (
+                url TEXT PRIMARY KEY,
+                name VARCHAR(500),
+                price INTEGER,
+                reduced_at TIMESTAMPTZ,
+                last_checked_at TIMESTAMPTZ
+            )
+        """)
+        conn.execute("""
             CREATE TABLE IF NOT EXISTS zara_credentials (
                 credential_id TEXT PRIMARY KEY,
                 public_key BYTEA NOT NULL,
@@ -262,6 +271,39 @@ def update_store_status(store_id: int, pickup_allowed: bool):
         conn.execute(
             "UPDATE zara_store SET pickup_allowed = %s, last_checked_at = NOW() WHERE id = %s",
             (pickup_allowed, store_id),
+        )
+
+
+# ── Price watch ───────────────────────────────────────────────────────────────
+
+def get_price_watch() -> dict | None:
+    with get_connection() as conn:
+        return conn.execute("SELECT * FROM zara_price_watch").fetchone()
+
+
+def set_price_watch(url: str):
+    """Watch this article's price instead of any other. Saving the same one again keeps its price."""
+    with get_connection() as conn:
+        conn.execute("DELETE FROM zara_price_watch WHERE url <> %s", (url,))
+        conn.execute("INSERT INTO zara_price_watch (url) VALUES (%s) ON CONFLICT (url) DO NOTHING", (url,))
+
+
+def delete_price_watch():
+    with get_connection() as conn:
+        conn.execute("DELETE FROM zara_price_watch")
+
+
+def update_price(url: str, name: str, price: int):
+    # Right-hand sides see the old row, so this compares with the previous price.
+    with get_connection() as conn:
+        conn.execute(
+            """UPDATE zara_price_watch
+               SET name = %s,
+                   reduced_at = CASE WHEN %s < price THEN NOW() ELSE reduced_at END,
+                   price = %s,
+                   last_checked_at = NOW()
+               WHERE url = %s""",
+            (name, price, price, url),
         )
 
 
